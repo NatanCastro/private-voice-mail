@@ -49,6 +49,12 @@ O Docker Compose sobe só a infraestrutura. A API, a transcrição e o frontend 
 docker compose up -d --build
 ```
 
+Em um clone novo, o Docker cria a pasta `audio_files/` como `root`, e o Nginx não consegue gravar nela. Libere a escrita (só em desenvolvimento):
+
+```sh
+docker exec file_server chmod 777 /usr/share/nginx/html/audio_files
+```
+
 **2. Tabela do banco** (só na primeira vez)
 
 ```sh
@@ -70,7 +76,9 @@ make setup
 make run
 ```
 
-Na primeira execução, o modelo Whisper é baixado. Ele usa a GPU se houver CUDA; senão, usa a CPU.
+Na primeira execução, o modelo Whisper é baixado (cerca de 1,6 GB). Ele usa a GPU se houver CUDA; senão, usa a CPU.
+
+Na CPU, o `torch.compile(fullgraph=True)` falha ao iniciar, e cada transcrição pode levar vários minutos. O aquecimento, com duas transcrições, levou cerca de 19 minutos em um teste.
 
 **5. Frontend**
 
@@ -147,6 +155,8 @@ No `stt-backend`, o endereço do RabbitMQ (`localhost`) e os nomes das filas (`s
 - A API recebe as transcrições, mas só as mostra no terminal; elas não são salvas
 - Não há login nem testes automatizados
 - Quem acessa o servidor de arquivos consegue listar e baixar os áudios sem senha
+- Se o Nginx recusar o upload, a API salva o áudio no banco e responde sucesso mesmo assim
+- O `stt-backend` não roda na CPU sem desligar o `torch.compile`
 
 ## Próximos passos
 
@@ -154,6 +164,9 @@ No `stt-backend`, o endereço do RabbitMQ (`localhost`) e os nomes das filas (`s
 - [ ] Enviar o áudio para transcrição depois do upload
 - [ ] Salvar a transcrição no banco e mostrá-la no frontend
 - [ ] Verificar o status HTTP do Nginx no upload; hoje uma recusa não é tratada como erro
+- [ ] Criar `audio_files/` com a permissão certa, sem passo manual
+- [ ] Usar o `torch.compile` só quando houver GPU
+- [ ] Adicionar o `requests` ao `pyproject.toml`; hoje ele só vem como dependência de outro pacote
 - [ ] Usar um pool de conexões (`pgxpool`) na API
 - [ ] Proteger o acesso aos áudios e adicionar login
 - [ ] Usar as mesmas variáveis do RabbitMQ nos dois serviços
