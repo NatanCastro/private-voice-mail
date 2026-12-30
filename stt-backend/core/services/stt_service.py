@@ -49,6 +49,8 @@ class SttService(ISttService):
                             task.user_id, "Failure", SttResultFailure(err)
                         )
                 self._rabbitmq_client.send_message(response.__str__())
+            except Exception as e:
+                logger.error(f"Failed to process task: {e}")
             finally:
                 self._task_queue.task_done()
 
