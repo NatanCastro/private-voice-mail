@@ -3,11 +3,14 @@ package audio
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 func BindAudioRoutes(ac *AudioController, mux *http.ServeMux) {
@@ -35,14 +38,14 @@ func (ac *AudioController) SaveAudio(w http.ResponseWriter, r *http.Request) {
 
 	err := r.ParseMultipartForm(10 << 20)
 	if err != nil {
-		slog.Error("ERROR: Failed to parse form data: ", err)
+		slog.Error("ERROR: Failed to parse form data", slog.String("error", err.Error()))
 		http.Error(w, "Unable to parse form data", http.StatusBadRequest)
 		return
 	}
 
 	file, file_header, err := r.FormFile("audio")
 	if err != nil {
-		slog.Error("ERROR: Could not read audio file from form: ", err)
+		slog.Error("ERROR: Could not read audio file from form", slog.String("error", err.Error()))
 		http.Error(w, "Could not read audio file from form", http.StatusBadRequest)
 		return
 	}
@@ -50,21 +53,21 @@ func (ac *AudioController) SaveAudio(w http.ResponseWriter, r *http.Request) {
 
 	buf := bytes.NewBuffer(nil)
 	if _, err := io.Copy(buf, file); err != nil {
-		slog.Error("ERROR: Could not read file content: ", err)
+		slog.Error("ERROR: Could not read file content", slog.String("error", err.Error()))
 		http.Error(w, "Something went wrong while reading the file", http.StatusInternalServerError)
 		return
 	}
 
 	file_id, err := ac.store.Save(file_header.Filename, string(file_header.Header["Content-Type"][0]), buf.Bytes())
 	if err != nil {
-		slog.Error("ERROR: Something went wrong while saving file: ", err)
+		slog.Error("ERROR: Something went wrong while saving file", slog.String("error", err.Error()))
 		http.Error(w, "Something went wrong while saving file", http.StatusInternalServerError)
 		return
 	}
 
 	response, err := json.Marshal(Audio{Id: file_id, Name: file_header.Filename})
 	if err != nil {
-		slog.Error("ERROR: Failed to create response JSON: ", err)
+		slog.Error("ERROR: Failed to create response JSON", slog.String("error", err.Error()))
 		http.Error(w, "Something went wrong", http.StatusInternalServerError)
 		return
 	}
@@ -79,12 +82,32 @@ func isMultipartFormData(contentType string) bool {
 }
 
 func (ac *AudioController) GetAudioById(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.Atoi(r.PathValue("id"))
+	id, err := uuid.Parse(r.PathValue("id"))
 
 	if err != nil {
-		slog.Error("invalid ID ", err)
+		slog.Error("invalid ID", slog.String("error", err.Error()))
 		http.Error(w, "invalid ID", http.StatusBadRequest)
+		return
 	}
 
-	ac.store.FindOne(id)
+	audio, err := ac.store.FindOne(id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		http.Error(w, "audio not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		slog.Error("ERROR: Could not get audio", slog.String("error", err.Error()))
+		http.Error(w, "Something went wrong while getting the audio", http.StatusInternalServerError)
+		return
+	}
+
+	response, err := json.Marshal(audio)
+	if err != nil {
+		slog.Error("ERROR: Failed to create response JSON", slog.String("error", err.Error()))
+		http.Error(w, "Something went wrong", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Write(response)
 }

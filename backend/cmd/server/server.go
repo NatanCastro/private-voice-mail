@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"os"
 
@@ -18,12 +17,13 @@ import (
 	"github.com/streadway/amqp"
 )
 
-func run(ctx context.Context) error {
+func run(ctx context.Context) (err error) {
 	audio.CreateAudioFolder()
-	defer (func() error {
-		err := recover()
-		return fmt.Errorf("ERROR: %v\n", err)
-	})()
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("ERROR: %v", r)
+		}
+	}()
 
 	mux := http.NewServeMux()
 
@@ -33,14 +33,14 @@ func run(ctx context.Context) error {
 
 	conn, err := pgx.Connect(ctx, envService.DatabaseUrl)
 	if err != nil {
-		return fmt.Errorf("Could not connect to the Database: ", err)
+		return fmt.Errorf("Could not connect to the Database: %w", err)
 	}
 	defer conn.Close(context.Background())
 	q := database.New(conn)
 
 	rabbitClient, err := rabbitmq.NewRabbitClient(envService)
 	if err != nil {
-		return fmt.Errorf("Could not connnect to rabbitmq, %v", err)
+		return fmt.Errorf("Could not connnect to rabbitmq: %w", err)
 	}
 	defer rabbitClient.Close()
 
@@ -50,7 +50,7 @@ func run(ctx context.Context) error {
 
 	msgs, err := rabbitClient.ConsumeMessages(exchange, routingKey, queue)
 	if err != nil {
-		return fmt.Errorf("Failed to consume messages", slog.String("error", err.Error()))
+		return fmt.Errorf("Failed to consume messages: %w", err)
 	}
 
 	go func() {

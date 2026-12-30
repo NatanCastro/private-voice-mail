@@ -33,55 +33,61 @@ func NewAudioService(
 	}
 }
 
-func (as *AudioService) Save(fileName, mimeType string, audioData []byte) (int, error) {
-	ID := uuid.New()
-
-	as.DatabaseQueries.InsertAudio(context.Background(), database.InsertAudioParams{})
-
-	fileId := as.NextId
+func (as *AudioService) Save(fileName, mimeType string, audioData []byte) (uuid.UUID, error) {
+	fileId := uuid.New()
 	fileParts := strings.Split(fileName, ".")
 	fileExtention := fileParts[len(fileParts)-1]
-	newFileName := fmt.Sprintf("%d.%s", fileId, fileExtention)
+	newFileName := fmt.Sprintf("%s.%s", fileId, fileExtention)
 
 	path, err := as.FileService.Save("http", "files", newFileName, audioData)
 
 	if err != nil {
-		return -1, err
+		return uuid.Nil, err
 	}
 
-	as.Audios[as.NextId] = Audio{
-		Id:        fileId,
+	_, err = as.DatabaseQueries.InsertAudio(context.Background(), database.InsertAudioParams{
+		ID:        fileId,
 		Name:      fileName,
 		Extension: fileExtention,
 		MimeType:  mimeType,
 		Path:      path,
+	})
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("Could not save audio in the database: %w", err)
 	}
-
-	as.NextId++
 
 	return fileId, nil
 }
 
-func (as *AudioService) FindOne(id int) (*Audio, error) {
-	audio, ok := as.Audios[id]
-	if !ok {
-		return nil, fmt.Errorf("Could not find audio with Id %d", id)
+func (as *AudioService) FindOne(id uuid.UUID) (*Audio, error) {
+	audio, err := as.DatabaseQueries.GetAudioById(context.Background(), id)
+	if err != nil {
+		return nil, fmt.Errorf("Could not find audio with Id %s: %w", id, err)
 	}
 
-	return &audio, nil
+	return &Audio{
+		Id:        audio.ID,
+		Name:      audio.Name,
+		Extension: audio.Extension,
+		MimeType:  audio.MimeType,
+		Path:      audio.Path,
+	}, nil
 }
 
-func (as *AudioService) SendAudioToStt(id int, language string) (string, error) {
+func (as *AudioService) SendAudioToStt(id uuid.UUID, language string) (string, error) {
 	audio, err := as.FindOne(id)
 	if err != nil {
-		return "", fmt.Errorf("Could not send audio to stt: %v", err)
+		return "", fmt.Errorf("Could not send audio to stt: %w", err)
 	}
 
 	exchange := as.EnvService.SttRequestExchange
 	routingKey := as.EnvService.SttRequestRoutingKey
 	queue := as.EnvService.SttRequestQueue
-	message := fmt.Sprintf("%d,%s,%s", id, audio.Path, language)
-	as.RabbitMQClient.PublishMessage(exchange, routingKey, queue, []byte(message))
+	message := fmt.Sprintf("%s,%s,%s", id, audio.Path, language)
+	err = as.RabbitMQClient.PublishMessage(exchange, routingKey, queue, []byte(message))
+	if err != nil {
+		return "", fmt.Errorf("Could not send audio to stt: %w", err)
+	}
 
 	return "Audio sent to stt, the result will come soon", nil
 }
