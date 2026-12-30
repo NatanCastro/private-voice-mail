@@ -80,7 +80,7 @@ func (client *RabbitClient) ConsumeMessages(exchange, routingKey, queueName stri
 
 func (client *RabbitClient) PublishMessage(exchange, routingKey, queueName string, message []byte) error {
 	err := client.channel.ExchangeDeclare(
-		exchange, "direct", true, true, false, false, nil)
+		exchange, "direct", true, false, false, false, nil)
 	if err != nil {
 		return fmt.Errorf("failed to declare exchange: %v", err)
 	}

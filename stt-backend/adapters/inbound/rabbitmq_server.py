@@ -43,7 +43,7 @@ class RabbitMQServer:
     def _setup_connection(self):
         self._connection = pika.BlockingConnection(self._connection_params)
         self._channel = self._connection.channel()
-        self._channel.queue_declare("stt_request")
+        self._channel.queue_declare("stt_request", durable=True)
         self._channel.basic_consume(
             queue="stt_request",
             on_message_callback=self._process_request,

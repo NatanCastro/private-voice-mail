@@ -39,10 +39,10 @@ func NewEnvService() *EnvService {
 		RabbitMQPassword:      getEnvOrDefault("RABBITMQ_PASSWORD", "password"),
 		SttRequestExchange:    getEnvOrDefault("STT_REQUEST_EXCHANGE", "stt_request_exchange"),
 		SttRequestRoutingKey:  getEnvOrDefault("STT_REQUEST_ROUTINGKEY", "request"),
-		SttRequestQueue:       getEnvOrDefault("STT_REQUEST_QUEUE", "sst_request"),
+		SttRequestQueue:       getEnvOrDefault("STT_REQUEST_QUEUE", "stt_request"),
 		SttResponseExchange:   getEnvOrDefault("STT_RESPONSE_EXCHANGE", "stt_reponse_exchange"),
 		SttResponseRoutingKey: getEnvOrDefault("STT_RESPONSE_ROUTINGKEY", "response"),
-		SttResponseQueue:      getEnvOrDefault("STT_RESPONSE_QUEUE", "sst_response"),
+		SttResponseQueue:      getEnvOrDefault("STT_RESPONSE_QUEUE", "stt_response"),
 
 		DatabaseUrl: getEnvOrDefault("DATABASE_URL", "postgres://user:pass@localhost:5432/audio_mail"),
 	}
