@@ -15,6 +15,7 @@ class WhisperSttService:
             "max_new_tokens": 400,
             "compression_ratio_threshold": 1.35,  # zlib compression ratio threshold (in token space)
             "temperature": (0.0, 0.2, 0.4, 0.6, 0.8, 1.0),
+            "logprob_threshold": -1.0,  # required by no_speech_threshold
             "no_speech_threshold": 0.6,
             "return_timestamps": True,
         }
