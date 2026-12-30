@@ -15,7 +15,7 @@ class AudioService(IAudioService):
 
         match result:
             case Ok(audio_bytes):
-                return audio_bytes
+                return Ok(audio_bytes)
             case Err(err):
                 logger.error(err)
                 match err.error_code():
