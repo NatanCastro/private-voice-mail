@@ -14,6 +14,10 @@ type Audio struct {
 	Extension string    `json:"extention"`
 	MimeType  string    `json:"mime_type"`
 	Path      string    `json:"path"`
+
+	Status     string  `json:"status"`     // pending, done or failed
+	Transcript *string `json:"transcript"` // set if Status is done, but may be empty
+	Error      *string `json:"error"`      // set if Status is failed
 }
 
 type SaveAudioResponse struct {

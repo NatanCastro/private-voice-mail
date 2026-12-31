@@ -1,13 +1,22 @@
-import React, { useState, useRef } from 'react'
+import React, { useEffect, useState, useRef } from 'react'
 import { pipe } from 'fp-ts/lib/function'
 import { isSome, none, some, match as opMatch, Option } from 'fp-ts/lib/Option'
-import { match as eitherMatch } from 'fp-ts/lib/Either'
+import { getOrElse, match as eitherMatch } from 'fp-ts/lib/Either'
 import * as TE from 'fp-ts/lib/TaskEither'
 import { Button } from './ui/button'
 
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
 
+const POLL_INTERVAL_MS = 3000
+const POLL_TIMEOUT_MS = 10000
+
 type SaveStatus = 'idle' | 'saving' | 'saved'
+
+// Part of what GET /audio/{id} returns.
+type Transcription =
+  | { status: 'pending' }
+  | { status: 'done'; transcript: string }
+  | { status: 'failed'; error: string }
 
 const extensionByMimeType: Record<string, string> = {
   'audio/webm': 'webm',
@@ -23,7 +32,7 @@ const recordingFileName = (mimeType: string): string => {
   return `recording.${extensionByMimeType[baseType] ?? 'bin'}`
 }
 
-const uploadAudio = (file: File): TE.TaskEither<string, void> =>
+const uploadAudio = (file: File): TE.TaskEither<string, string> =>
   pipe(
     TE.tryCatch(
       () => {
@@ -35,10 +44,38 @@ const uploadAudio = (file: File): TE.TaskEither<string, void> =>
     ),
     TE.chain((response) =>
       response.ok
-        ? TE.right(undefined)
+        ? TE.tryCatch(
+            async () => ((await response.json()) as { id: string }).id,
+            () => 'The audio was saved, but the server response is invalid.'
+          )
         : TE.left(`Failed to save the audio. Server error ${response.status}.`)
     )
   )
+
+const fetchTranscription = (
+  audioId: string
+): TE.TaskEither<string, Transcription> =>
+  TE.tryCatch(
+    async () => {
+      const response = await fetch(`${API_URL}/audio/${audioId}`, {
+        signal: AbortSignal.timeout(POLL_TIMEOUT_MS),
+      })
+      if (!response.ok) throw new Error(`Server error ${response.status}`)
+      return (await response.json()) as Transcription
+    },
+    (reason) => String(reason)
+  )
+
+const transcriptionText = (transcription: Transcription): string => {
+  switch (transcription.status) {
+    case 'pending':
+      return 'transcribing...'
+    case 'done':
+      return transcription.transcript.trim() || 'No speech found in the audio.'
+    case 'failed':
+      return `Failed to transcribe the audio. ${transcription.error}.`
+  }
+}
 
 export const AudioRecorder: React.FC = () => {
   const [isRecording, setIsRecording] = useState<boolean>(false)
@@ -47,8 +84,41 @@ export const AudioRecorder: React.FC = () => {
     useState<Option<MediaRecorder>>(none)
   const [audioFile, setAudioFile] = useState<Option<File>>(none)
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle')
+  const [savedAudioId, setSavedAudioId] = useState<Option<string>>(none)
+  const [transcription, setTranscription] = useState<Transcription>({
+    status: 'pending',
+  })
   const [error, setError] = useState<Option<string>>(none)
   const audioChunksRef = useRef<Blob[]>([])
+
+  useEffect(() => {
+    setTranscription({ status: 'pending' })
+    if (!isSome(savedAudioId)) return
+
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout>
+
+    const poll = async () => {
+      const result = await fetchTranscription(savedAudioId.value)()
+      if (stopped) return
+
+      // An error may be temporary, so it counts as still pending.
+      const current = pipe(
+        result,
+        getOrElse((): Transcription => ({ status: 'pending' }))
+      )
+      setTranscription(current)
+      if (current.status === 'pending') {
+        timer = setTimeout(poll, POLL_INTERVAL_MS)
+      }
+    }
+    poll()
+
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+  }, [savedAudioId])
 
   const handleDataAvailable = (event: BlobEvent) => {
     audioChunksRef.current.push(event.data)
@@ -80,6 +150,7 @@ export const AudioRecorder: React.FC = () => {
       setMediaRecorder(some(recorder))
       setIsRecording(true)
       setSaveStatus('idle')
+      setSavedAudioId(none)
     } catch (error) {
       setError(
         some('Failed to access microphone. Please check your permissions.')
@@ -116,7 +187,10 @@ export const AudioRecorder: React.FC = () => {
                 setError(some(message))
                 setSaveStatus('idle')
               },
-              () => setSaveStatus('saved')
+              (id) => {
+                setSaveStatus('saved')
+                setSavedAudioId(some(id))
+              }
             )
           )
         }
@@ -175,6 +249,18 @@ export const AudioRecorder: React.FC = () => {
         {saveStatus === 'saved' && (
           <p role="status" className="text-zinc-50">
             Audio saved.
+          </p>
+        )}
+        {isSome(savedAudioId) && (
+          <p
+            role="status"
+            className={`max-w-prose max-h-60 overflow-y-auto whitespace-pre-wrap break-words ${
+              transcription.status === 'failed'
+                ? 'text-red-400'
+                : 'text-zinc-50'
+            }`}
+          >
+            {transcriptionText(transcription)}
           </p>
         )}
         {isSome(error) && (

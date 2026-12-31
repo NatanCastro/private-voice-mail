@@ -6,12 +6,18 @@ package database
 
 import (
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type Audio struct {
-	ID        uuid.UUID
-	Name      string
-	Extension string
-	MimeType  string
-	Path      string
+	ID                  uuid.UUID
+	Name                string
+	Extension           string
+	MimeType            string
+	Path                string
+	TranscriptionStatus string
+	Transcript          *string
+	TranscriptionError  *string
+	SttRequestedAt      pgtype.Timestamptz
+	CreatedAt           pgtype.Timestamptz
 }
