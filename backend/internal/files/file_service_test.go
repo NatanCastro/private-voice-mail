@@ -12,6 +12,7 @@ import (
 func newTestService(server *httptest.Server) *FileService {
 	return NewFileService(&config.EnvService{
 		FileServer:         server.Listener.Addr().String(),
+		FileServerInternal: server.Listener.Addr().String(),
 		FileServerUser:     "uploader",
 		FileServerPassword: "p@ss:/word",
 	})

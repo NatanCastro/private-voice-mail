@@ -57,7 +57,7 @@ func (ac *AudioController) SaveAudio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	file_id, err := ac.store.Save(file_header.Filename, string(file_header.Header["Content-Type"][0]), buf.Bytes())
+	file_id, err := ac.store.Save(file_header.Filename, file_header.Header.Get("Content-Type"), buf.Bytes())
 	if err != nil {
 		slog.Error("ERROR: Something went wrong while saving file", slog.String("error", err.Error()))
 		http.Error(w, "Something went wrong while saving file", http.StatusInternalServerError)
