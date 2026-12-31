@@ -145,8 +145,8 @@ func run(ctx context.Context) (err error) {
 		audioService.ResendSttRequests(ctx)
 	}()
 
-	fmt.Println("INFO: starting server at http://localhost:8000")
-	server := &http.Server{Addr: "localhost:8000", Handler: middlewareStack(mux)}
+	fmt.Printf("INFO: starting server at http://%s\n", envService.ListenAddress)
+	server := &http.Server{Addr: envService.ListenAddress, Handler: middlewareStack(mux)}
 	serverError := make(chan error, 1)
 	go func() { serverError <- server.ListenAndServe() }()
 
@@ -170,5 +170,6 @@ func main() {
 	defer stop()
 	if err := run(ctx); err != nil {
 		fmt.Fprintf(os.Stderr, "%s\n", err)
+		os.Exit(1)
 	}
 }
