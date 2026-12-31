@@ -83,8 +83,10 @@ func run(ctx context.Context) (err error) {
 
 	audio.BindAudioRoutes(audioController, mux)
 
-	fmt.Println("INFO: starting server at http://localhost:8000")
-	http.ListenAndServe("localhost:8000", middlewareStack(mux))
+	fmt.Printf("INFO: starting server at http://%s\n", envService.ListenAddress)
+	if err := http.ListenAndServe(envService.ListenAddress, middlewareStack(mux)); err != nil {
+		return fmt.Errorf("Could not serve the API: %w", err)
+	}
 	return nil
 }
 
@@ -92,5 +94,6 @@ func main() {
 	ctx := context.Background()
 	if err := run(ctx); err != nil {
 		fmt.Fprintf(os.Stderr, "%s\n", err)
+		os.Exit(1)
 	}
 }
