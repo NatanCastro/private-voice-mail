@@ -6,7 +6,7 @@ from result import Err, Ok, Result
 
 @dataclass
 class SttRequest:
-    user_id: str
+    audio_id: str
     audio_url: str
     language: str
 
@@ -16,11 +16,11 @@ def stt_request_from_string(data: str) -> Result[SttRequest, str]:
     print(split_data)
     if len(split_data) != 3:
         return Err("invalid format")
-    (user_id, audio_url, language) = split_data
+    (audio_id, audio_url, language) = split_data
     if not audio_url.startswith(tuple(["https://", "http://"])):
         return Err("Invalid audio url")
 
-    return Ok(SttRequest(user_id, audio_url, language))
+    return Ok(SttRequest(audio_id, audio_url, language))
 
 
 @dataclass
@@ -35,7 +35,7 @@ class SttResultFailure:
 
 @dataclass
 class SttResult:
-    user_id: str
+    audio_id: str
     status: Literal["Ok"] | Literal["Failure"]
     data: SttResultSuccess | SttResultFailure
 
@@ -47,4 +47,4 @@ class SttResult:
             case SttResultFailure():
                 data = self.data.message
 
-        return f"{self.user_id},{self.status},{data}"
+        return f"{self.audio_id},{self.status},{data}"

@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 )
 
 func BindAudioRoutes(ac *AudioController, mux *http.ServeMux) {
@@ -65,16 +64,7 @@ func (ac *AudioController) SaveAudio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	response, err := json.Marshal(SaveAudioResponse{Id: file_id})
-	if err != nil {
-		slog.Error("ERROR: Failed to create response JSON", slog.String("error", err.Error()))
-		http.Error(w, "Something went wrong", http.StatusInternalServerError)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(http.StatusCreated)
-	w.Write(response)
+	writeJSON(w, http.StatusCreated, SaveAudioResponse{Id: file_id})
 }
 
 func isMultipartFormData(contentType string) bool {
@@ -91,7 +81,7 @@ func (ac *AudioController) GetAudioById(w http.ResponseWriter, r *http.Request) 
 	}
 
 	audio, err := ac.store.FindOne(id)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, ErrNotFound) {
 		http.Error(w, "audio not found", http.StatusNotFound)
 		return
 	}
@@ -101,7 +91,11 @@ func (ac *AudioController) GetAudioById(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	response, err := json.Marshal(audio)
+	writeJSON(w, http.StatusOK, audio)
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	response, err := json.Marshal(value)
 	if err != nil {
 		slog.Error("ERROR: Failed to create response JSON", slog.String("error", err.Error()))
 		http.Error(w, "Something went wrong", http.StatusInternalServerError)
@@ -109,5 +103,6 @@ func (ac *AudioController) GetAudioById(w http.ResponseWriter, r *http.Request) 
 	}
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
 	w.Write(response)
 }
