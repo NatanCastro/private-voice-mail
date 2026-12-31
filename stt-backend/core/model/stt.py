@@ -1,5 +1,7 @@
+import json
 from dataclasses import dataclass
 from typing import Literal
+from uuid import UUID
 
 from result import Err, Ok, Result
 
@@ -12,15 +14,25 @@ class SttRequest:
 
 
 def stt_request_from_string(data: str) -> Result[SttRequest, str]:
-    split_data = list(data.split(","))
-    print(split_data)
-    if len(split_data) != 3:
-        return Err("invalid format")
-    (audio_id, audio_url, language) = split_data
-    if not audio_url.startswith(tuple(["https://", "http://"])):
+    try:
+        fields = json.loads(data)
+    except ValueError as e:
+        return Err(f"Invalid JSON: {e}")
+    if not isinstance(fields, dict):
+        return Err("Request is not a JSON object")
+
+    for name in ("audio_id", "audio_url", "language"):
+        if not isinstance(fields.get(name), str):
+            return Err(f"Missing or non-string field: {name}")
+
+    try:
+        UUID(fields["audio_id"])
+    except ValueError:
+        return Err("Invalid audio id")
+    if not fields["audio_url"].startswith(("https://", "http://")):
         return Err("Invalid audio url")
 
-    return Ok(SttRequest(audio_id, audio_url, language))
+    return Ok(SttRequest(fields["audio_id"], fields["audio_url"], fields["language"]))
 
 
 @dataclass
@@ -40,11 +52,11 @@ class SttResult:
     data: SttResultSuccess | SttResultFailure
 
     def __str__(self) -> str:
-        data: str
+        message = {"audio_id": self.audio_id, "status": self.status}
         match self.data:
             case SttResultSuccess():
-                data = self.data.transcript
+                message["transcript"] = self.data.transcript
             case SttResultFailure():
-                data = self.data.message
+                message["error"] = self.data.message
 
-        return f"{self.audio_id},{self.status},{data}"
+        return json.dumps(message, ensure_ascii=False)

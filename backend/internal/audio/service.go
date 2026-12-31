@@ -2,6 +2,7 @@ package audio
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -87,8 +88,11 @@ func (as *AudioService) SendAudioToStt(id uuid.UUID, language string) (string, e
 		return "", fmt.Errorf("Could not send audio to stt: %w", err)
 	}
 
-	message := fmt.Sprintf("%s,%s,%s", id, audio.Path, language)
-	err = as.RabbitMQClient.PublishMessage(as.EnvService.SttRequestRoute, []byte(message))
+	message, err := json.Marshal(SttRequest{AudioId: id, AudioUrl: audio.Path, Language: language})
+	if err != nil {
+		return "", fmt.Errorf("Could not send audio to stt: %w", err)
+	}
+	err = as.RabbitMQClient.PublishMessage(as.EnvService.SttRequestRoute, message)
 	if err != nil {
 		return "", fmt.Errorf("Could not send audio to stt: %w", err)
 	}
