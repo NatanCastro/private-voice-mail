@@ -44,11 +44,13 @@ func (fs *FileService) Save(schema string, path string, fileName string, data []
 	}
 
 	response, err := client.Do(resquest)
-
-	fmt.Printf("%v\n", response)
-
 	if err != nil {
 		return "", err
+	}
+	defer response.Body.Close()
+
+	if response.StatusCode < 200 || response.StatusCode > 299 {
+		return "", fmt.Errorf("file server refused the upload: %s", response.Status)
 	}
 
 	return savedFilePath, nil

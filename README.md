@@ -103,7 +103,7 @@ pnpm dev
 
 | Método | Rota | O que faz |
 | --- | --- | --- |
-| `POST` | `/audio` | Recebe `multipart/form-data` com o campo `audio` e devolve `201` com o `id` (UUID). Responde `400` se o formulário for inválido |
+| `POST` | `/audio` | Recebe `multipart/form-data` com o campo `audio` e devolve `201` com o `id` (UUID). Responde `400` se o formulário for inválido e `500` se o áudio não puder ser salvo |
 | `GET` | `/audio/{id}` | Devolve os metadados do áudio. Responde `400` para id inválido e `404` se não existir |
 
 ```sh
@@ -157,7 +157,6 @@ No `stt-backend`, o endereço do RabbitMQ (`localhost`) e os nomes das filas (`s
 - A API recebe as transcrições, mas só as mostra no terminal; elas não são salvas
 - Não há login nem testes automatizados
 - Quem acessa o servidor de arquivos consegue listar e baixar os áudios sem senha
-- Se o Nginx recusar o upload, a API salva o áudio no banco e responde sucesso mesmo assim
 - O `stt-backend` não roda na CPU sem desligar o `torch.compile`
 
 ## Próximos passos
@@ -165,7 +164,6 @@ No `stt-backend`, o endereço do RabbitMQ (`localhost`) e os nomes das filas (`s
 - [ ] Ligar o botão de salvar à API (inclui configurar CORS)
 - [ ] Enviar o áudio para transcrição depois do upload
 - [ ] Salvar a transcrição no banco e mostrá-la no frontend
-- [ ] Verificar o status HTTP do Nginx no upload; hoje uma recusa não é tratada como erro
 - [ ] Criar `audio_files/` com a permissão certa, sem passo manual
 - [ ] Usar o `torch.compile` só quando houver GPU
 - [ ] Adicionar o `requests` ao `pyproject.toml`; hoje ele só vem como dependência de outro pacote
