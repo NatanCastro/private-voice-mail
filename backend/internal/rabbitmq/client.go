@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"sync"
 	"time"
 
@@ -51,7 +52,7 @@ func newConnection(url string) (*amqp.Connection, *amqp.Channel, error) {
 }
 
 func NewRabbitClient(envService *config.EnvService) (*RabbitClient, error) {
-	connectionURL := fmt.Sprintf("amqp://%s:%s@%s", envService.RabbitMQUser, envService.RabbitMQPassword, envService.RabbitMQServer)
+	connectionURL := fmt.Sprintf("amqp://%s@%s", url.UserPassword(envService.RabbitMQUser, envService.RabbitMQPassword), envService.RabbitMQServer)
 	conn, channel, err := newConnection(connectionURL)
 	if err != nil {
 		return nil, err
