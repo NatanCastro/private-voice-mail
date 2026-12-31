@@ -23,6 +23,8 @@ type EnvService struct {
 	SttResponseRoute MessageRoute
 
 	DatabaseUrl string
+
+	CorsAllowedOrigin string
 }
 
 func getEnvOrDefault(variable, defaultValue string) string {
@@ -53,5 +55,7 @@ func NewEnvService() *EnvService {
 		},
 
 		DatabaseUrl: getEnvOrDefault("DATABASE_URL", "postgres://user:pass@localhost:5432/audio_mail"),
+
+		CorsAllowedOrigin: getEnvOrDefault("CORS_ALLOWED_ORIGIN", "http://localhost:5173"),
 	}
 }
