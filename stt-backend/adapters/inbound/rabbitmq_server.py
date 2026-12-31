@@ -1,4 +1,3 @@
-import os
 import time
 from loguru import logger
 import pika
@@ -6,21 +5,16 @@ from threading import Thread
 from pika import exceptions as pk_exceptions
 from pika import spec as pk_spec
 
+from adapters.rabbitmq_config import STT_REQUEST_QUEUE, connection_parameters
 from core.model.stt import stt_request_from_string
 from core.services.stt_service import SttService
 
 
 class RabbitMQServer:
     def __init__(self, stt_service: SttService):
-        username = os.environ.get("RABBITMQ_USERNAME") or "user"
-        password = os.environ.get("RABBITMQ_PASSWORD") or "password"
-        credentials = pika.PlainCredentials(username, password)
-        connection_params = pika.ConnectionParameters(
-            host="localhost", credentials=credentials
-        )
         self._stt_service = stt_service
 
-        self._connection_params = connection_params
+        self._connection_params = connection_parameters()
         self._server_thread = Thread(target=self._run_server)
         self._server_thread.start()
         logger.info("RabbitMQ server started")
@@ -43,9 +37,9 @@ class RabbitMQServer:
     def _setup_connection(self):
         self._connection = pika.BlockingConnection(self._connection_params)
         self._channel = self._connection.channel()
-        self._channel.queue_declare("stt_request", durable=True)
+        self._channel.queue_declare(STT_REQUEST_QUEUE, durable=True)
         self._channel.basic_consume(
-            queue="stt_request",
+            queue=STT_REQUEST_QUEUE,
             on_message_callback=self._process_request,
             auto_ack=True,
         )

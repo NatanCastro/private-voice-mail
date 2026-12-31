@@ -6,8 +6,10 @@ from torch.nn.attention import SDPBackend, sdpa_kernel
 from tqdm import tqdm
 from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor, pipeline
 
+from core.ports.transcriber import ITranscriber
 
-class WhisperSttService:
+
+class WhisperSttService(ITranscriber):
     _base_kwargs: dict
 
     def __init__(self) -> None:
