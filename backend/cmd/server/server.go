@@ -44,11 +44,7 @@ func run(ctx context.Context) (err error) {
 	}
 	defer rabbitClient.Close()
 
-	exchange := envService.SttResponseExchange
-	routingKey := envService.SttResponseRoutingKey
-	queue := envService.SttResponseQueue
-
-	msgs, err := rabbitClient.ConsumeMessages(exchange, routingKey, queue)
+	msgs, err := rabbitClient.ConsumeMessages(envService.SttResponseRoute)
 	if err != nil {
 		return fmt.Errorf("Failed to consume messages: %w", err)
 	}

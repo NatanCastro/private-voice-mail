@@ -2,6 +2,7 @@ package audio
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -10,7 +11,10 @@ import (
 	"github.com/NatanCastro/private-voice-mail/backend/internal/files"
 	"github.com/NatanCastro/private-voice-mail/backend/internal/rabbitmq"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
+
+var ErrNotFound = errors.New("audio not found")
 
 type AudioService struct {
 	RabbitMQClient  *rabbitmq.RabbitClient
@@ -61,6 +65,9 @@ func (as *AudioService) Save(fileName, mimeType string, audioData []byte) (uuid.
 
 func (as *AudioService) FindOne(id uuid.UUID) (*Audio, error) {
 	audio, err := as.DatabaseQueries.GetAudioById(context.Background(), id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("Could not find audio with Id %s: %w", id, ErrNotFound)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("Could not find audio with Id %s: %w", id, err)
 	}
@@ -80,11 +87,8 @@ func (as *AudioService) SendAudioToStt(id uuid.UUID, language string) (string, e
 		return "", fmt.Errorf("Could not send audio to stt: %w", err)
 	}
 
-	exchange := as.EnvService.SttRequestExchange
-	routingKey := as.EnvService.SttRequestRoutingKey
-	queue := as.EnvService.SttRequestQueue
 	message := fmt.Sprintf("%s,%s,%s", id, audio.Path, language)
-	err = as.RabbitMQClient.PublishMessage(exchange, routingKey, queue, []byte(message))
+	err = as.RabbitMQClient.PublishMessage(as.EnvService.SttRequestRoute, []byte(message))
 	if err != nil {
 		return "", fmt.Errorf("Could not send audio to stt: %w", err)
 	}

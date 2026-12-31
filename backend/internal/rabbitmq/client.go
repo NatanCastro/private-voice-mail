@@ -11,8 +11,8 @@ import (
 )
 
 type RabbitClientInterface interface {
-	ConsumeMessages(exchange, routingKey, queueName string) (<-chan amqp.Delivery, error)
-	PublishMessage(exchange, routingKey, queueName string, message []byte) error // Alterado para aceitar o nome da fila
+	ConsumeMessages(route config.MessageRoute) (<-chan amqp.Delivery, error)
+	PublishMessage(route config.MessageRoute, message []byte) error
 	Close() error
 	IsClosed() bool
 }
@@ -52,25 +52,34 @@ func NewRabbitClient(envService *config.EnvService) (*RabbitClient, error) {
 	}, nil
 }
 
-func (client *RabbitClient) ConsumeMessages(exchange, routingKey, queueName string) (<-chan amqp.Delivery, error) {
+// declareAndBind is used by both publishers and consumers, so their options
+// can't drift apart: RabbitMQ rejects a redeclaration with different ones.
+func (client *RabbitClient) declareAndBind(route config.MessageRoute) error {
 	err := client.channel.ExchangeDeclare(
-		exchange, "direct", true, false, false, false, nil)
+		route.Exchange, "direct", true, false, false, false, nil)
 	if err != nil {
-		return nil, fmt.Errorf("failed to declare exchange: %v", err)
+		return fmt.Errorf("failed to declare exchange: %v", err)
 	}
 
-	queue, err := client.channel.QueueDeclare(
-		queueName, true, false, false, false, nil)
+	_, err = client.channel.QueueDeclare(
+		route.Queue, true, false, false, false, nil)
 	if err != nil {
-		return nil, fmt.Errorf("failed to declare queue: %v", err)
+		return fmt.Errorf("failed to declare queue: %v", err)
 	}
 
-	err = client.channel.QueueBind(queue.Name, routingKey, exchange, false, nil)
+	err = client.channel.QueueBind(route.Queue, route.RoutingKey, route.Exchange, false, nil)
 	if err != nil {
-		return nil, fmt.Errorf("failed to bind queue: %v", err)
+		return fmt.Errorf("failed to bind queue to exchange: %v", err)
+	}
+	return nil
+}
+
+func (client *RabbitClient) ConsumeMessages(route config.MessageRoute) (<-chan amqp.Delivery, error) {
+	if err := client.declareAndBind(route); err != nil {
+		return nil, err
 	}
 
-	msgs, err := client.channel.Consume(queue.Name, "", false, false, false, false, nil)
+	msgs, err := client.channel.Consume(route.Queue, "", false, false, false, false, nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to consume messages: %v", err)
 	}
@@ -78,26 +87,13 @@ func (client *RabbitClient) ConsumeMessages(exchange, routingKey, queueName stri
 	return msgs, nil
 }
 
-func (client *RabbitClient) PublishMessage(exchange, routingKey, queueName string, message []byte) error {
-	err := client.channel.ExchangeDeclare(
-		exchange, "direct", true, false, false, false, nil)
-	if err != nil {
-		return fmt.Errorf("failed to declare exchange: %v", err)
+func (client *RabbitClient) PublishMessage(route config.MessageRoute, message []byte) error {
+	if err := client.declareAndBind(route); err != nil {
+		return err
 	}
 
-	_, err = client.channel.QueueDeclare(
-		queueName, true, false, false, false, nil)
-	if err != nil {
-		return fmt.Errorf("failed to declare queue: %v", err)
-	}
-
-	err = client.channel.QueueBind(queueName, routingKey, exchange, false, nil)
-	if err != nil {
-		return fmt.Errorf("failed to bind queue to exchange: %v", err)
-	}
-
-	err = client.channel.Publish(
-		exchange, routingKey, false, false, amqp.Publishing{
+	err := client.channel.Publish(
+		route.Exchange, route.RoutingKey, false, false, amqp.Publishing{
 			ContentType: "application/json",
 			Body:        message,
 		})
