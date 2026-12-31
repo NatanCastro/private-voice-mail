@@ -39,7 +39,7 @@ A transcrição passa por uma fila porque é demorada: a API não precisa ficar 
 
 ## Como rodar
 
-Você precisa de Docker com Compose, Go 1.23.1+, Python 3.10+, Poetry, FFmpeg, Node.js 20+ e pnpm.
+Você precisa de Docker com Compose, Go 1.23.1+, Python 3.10 a 3.12, Poetry, FFmpeg, Node.js 20+ e pnpm.
 
 O Docker Compose sobe só a infraestrutura. A API, a transcrição e o frontend rodam à parte, cada um em um terminal. Os comandos partem da raiz do projeto.
 
@@ -101,7 +101,7 @@ pnpm dev
 
 | Método | Rota | O que faz |
 | --- | --- | --- |
-| `POST` | `/audio` | Recebe `multipart/form-data` com o campo `audio` e devolve o `id` (UUID) |
+| `POST` | `/audio` | Recebe `multipart/form-data` com o campo `audio` e devolve `201` com o `id` (UUID). Responde `400` se o formulário for inválido |
 | `GET` | `/audio/{id}` | Devolve os metadados do áudio. Responde `400` para id inválido e `404` se não existir |
 
 ```sh
