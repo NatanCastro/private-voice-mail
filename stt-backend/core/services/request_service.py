@@ -6,6 +6,9 @@ from result import Err, Ok, Result
 from core.exceptions.request_exception import RequestError, RequestErrorCode
 from core.ports.request_service import IRequestService, ResponseKind, T
 
+# Seconds to connect, and to wait for more data
+REQUEST_TIMEOUT = 30
+
 
 class RequestService(IRequestService):
     def __init__(self):
@@ -13,7 +16,7 @@ class RequestService(IRequestService):
 
     def get(self, url: str, response_kind: ResponseKind) -> Result[T, RequestError]:
         try:
-            response = requests.get(url)
+            response = requests.get(url, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
 
             match response_kind:

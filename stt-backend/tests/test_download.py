@@ -52,6 +52,15 @@ def test_unreachable_server(unreachable_url):
     assert result.unwrap_err().error_code() == RequestErrorCode.EXTERNAL_ERROR
 
 
+def test_server_that_never_answers(monkeypatch):
+    monkeypatch.setattr("core.services.request_service.REQUEST_TIMEOUT", 0.2)
+    # Listening, so the connection is accepted, but nobody answers
+    with socket.create_server(("127.0.0.1", 0)) as s:
+        url = f"http://127.0.0.1:{s.getsockname()[1]}/audio.mp3"
+        result = RequestService().get(url, ResponseKind.RAW)
+    assert result.unwrap_err().error_code() == RequestErrorCode.EXTERNAL_ERROR
+
+
 @pytest.mark.parametrize("url", ["audio.mp3", "ftp://localhost/audio.mp3", "http://"])
 def test_invalid_url(url):
     result = RequestService().get(url, ResponseKind.RAW)
