@@ -58,7 +58,12 @@ class SttService(ISttService):
         audio_data = self._audio_service.get(url)
         match audio_data:
             case Ok(data):
-                transcript = self._whisper_stt_service.process_audio(data, language)
-                return Ok(transcript)
+                try:
+                    return Ok(
+                        self._whisper_stt_service.process_audio(data, language)
+                    )
+                except Exception as e:
+                    logger.error(f"Failed to transcribe audio: {e}")
+                    return Err("Something went wrong while transcribing the audio")
             case Err(err):
                 return Err(err)

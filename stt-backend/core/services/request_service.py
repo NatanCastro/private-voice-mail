@@ -14,6 +14,7 @@ class RequestService(IRequestService):
     def get(self, url: str, response_kind: ResponseKind) -> Result[T, RequestError]:
         try:
             response = requests.get(url)
+            response.raise_for_status()
 
             match response_kind:
                 case ResponseKind.JSON:
