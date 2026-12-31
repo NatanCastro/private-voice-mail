@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 
@@ -52,8 +53,19 @@ func run(ctx context.Context) (err error) {
 	go func() {
 		for d := range msgs {
 			go func(delivery amqp.Delivery) {
-				fmt.Printf("response: %s", string(delivery.Body))
-				delivery.Ack(false)
+				// Also acknowledge invalid responses: they would fail again
+				defer delivery.Ack(false)
+
+				response, err := audio.ParseSttResponse(delivery.Body)
+				if err != nil {
+					slog.Error("Ignoring stt response", slog.String("error", err.Error()), slog.String("body", string(delivery.Body)))
+					return
+				}
+				if response.Status == audio.SttStatusFailure {
+					fmt.Printf("stt response for %s: failure: %q\n", response.AudioId, response.Error)
+					return
+				}
+				fmt.Printf("stt response for %s: transcript: %q\n", response.AudioId, *response.Transcript)
 			}(d)
 		}
 	}()
