@@ -149,6 +149,7 @@ export const AudioRecorder: React.FC = () => {
 
         {isSome(audioURL) && (
           <div className='flex flex-col gap-8 items-center'>
+            {/* eslint-disable-next-line jsx-a11y/media-has-caption -- a recording just made has no captions */}
             <audio controls src={audioURL.value}></audio>
             <div className='flex justify-between gap-4'>
               <Button className='rounded-2xl' size={'lg'} variant={'secondary'}>
