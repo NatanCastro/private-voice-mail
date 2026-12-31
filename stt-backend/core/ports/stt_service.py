@@ -1,6 +1,6 @@
 from queue import Queue
 from threading import Thread
-from typing import NoReturn
+from typing import Callable, NoReturn
 
 from result import Result
 
@@ -11,7 +11,7 @@ from core.ports.transcriber import ITranscriber
 
 
 class ISttService:
-    _task_queue: Queue[SttRequest]
+    _task_queue: Queue[tuple[SttRequest, Callable[[bool], None]]]
     _audio_service: IAudioService
     _transcriber: ITranscriber
     _message_publisher: IMessagePublisher
@@ -25,7 +25,7 @@ class ISttService:
     ) -> None:
         raise NotImplementedError()
 
-    def add_task(self, task: SttRequest) -> None:
+    def add_task(self, task: SttRequest, on_done: Callable[[bool], None]) -> None:
         raise NotImplementedError()
 
     def _process_tasks(self) -> NoReturn:

@@ -22,6 +22,17 @@ class RabbitMQClient(IMessagePublisher):
         # the broker. Opening one per message avoids that.
         logger.info(message)
         with pika.BlockingConnection(self._connection_params) as connection:
-            connection.channel().basic_publish(
-                exchange="", routing_key=STT_RESPONSE_QUEUE, body=message
+            channel = connection.channel()
+            # Raise if the broker doesn't accept the message, because the
+            # request is only acknowledged after its response is published
+            channel.confirm_delivery()
+            channel.basic_publish(
+                exchange="",
+                routing_key=STT_RESPONSE_QUEUE,
+                body=message,
+                # Survive a RabbitMQ restart
+                properties=pika.BasicProperties(
+                    delivery_mode=pika.DeliveryMode.Persistent
+                ),
+                mandatory=True,
             )
