@@ -8,10 +8,10 @@ Correio de voz com transcrição automática. A ideia é gravar um áudio no nav
 
 ```mermaid
 flowchart LR
-    F["Frontend<br/>Remix"] -. "ainda não ligado" .-> A["API REST<br/>Go"]
+    F["Frontend<br/>Remix"] -->|"áudio (HTTP POST)"| A["API REST<br/>Go"]
     A -->|metadados| P[(PostgreSQL)]
     A -->|"arquivo (HTTP PUT)"| N["Nginx<br/>arquivos"]
-    A -. "stt_request<br/>ainda não chamado" .-> R{{RabbitMQ}}
+    A -->|stt_request| R{{RabbitMQ}}
     R -->|stt_request| S["stt-backend<br/>Python + Whisper"]
     S -->|baixa o áudio| N
     S -->|stt_response| R
@@ -20,8 +20,8 @@ flowchart LR
 
 | Pasta | Função |
 | --- | --- |
-| `frontend/` | Grava, reproduz e baixa o áudio no navegador |
-| `backend/` | API REST: envia o arquivo ao Nginx e grava os metadados no PostgreSQL |
+| `frontend/` | Grava, reproduz e baixa o áudio no navegador, e o envia à API |
+| `backend/` | API REST: envia o arquivo ao Nginx, grava os metadados no PostgreSQL e pede a transcrição |
 | `stt-backend/` | Lê pedidos da fila, baixa o áudio, transcreve e publica o resultado |
 | `nginx/` | Servidor de arquivos, com upload protegido por usuário e senha |
 | `postgres/` | PostgreSQL e pgAdmin em Docker Compose |
@@ -31,6 +31,10 @@ O `stt-backend` separa o núcleo (`core/`, com serviços e portas) dos adaptador
 A transcrição passa por uma fila porque é demorada: a API não precisa ficar esperando o resultado.
 
 O pedido só sai da fila depois que a resposta é publicada. Se o `stt-backend` parar no meio, o pedido é processado de novo, então a mesma resposta pode chegar mais de uma vez.
+
+Se o RabbitMQ estiver fora do ar no momento do upload, o áudio é salvo mesmo assim e a API responde `201`, mas o pedido de transcrição se perde: o erro só aparece no log.
+
+As mensagens são JSON. O pedido tem `audio_id`, `audio_url` e `language`; a resposta tem `audio_id`, `status` (`Ok` ou `Failure`) e `transcript` ou, em caso de falha, `error`.
 
 ## Tecnologias
 
@@ -51,11 +55,7 @@ O Docker Compose sobe só a infraestrutura. A API, a transcrição e o frontend 
 docker compose up -d --build
 ```
 
-Em um clone novo, o Docker cria a pasta `audio_files/` como `root`, e o Nginx não consegue gravar nela. Libere a escrita (só em desenvolvimento):
-
-```sh
-docker exec file_server chmod 777 /usr/share/nginx/html/audio_files
-```
+A pasta `audio_files/` é criada automaticamente, e o Nginx passa a ser o dono dela e dos arquivos ao iniciar. Para apagar ou editar os arquivos direto no host, use `sudo`.
 
 **2. Tabela do banco** (só na primeira vez)
 
@@ -80,7 +80,7 @@ make run
 
 Na primeira execução, o modelo Whisper é baixado (cerca de 1,6 GB). Ele usa a GPU se houver CUDA; senão, usa a CPU.
 
-Na CPU, o `torch.compile(fullgraph=True)` falha ao iniciar, e cada transcrição pode levar vários minutos. O aquecimento, com duas transcrições, levou cerca de 19 minutos em um teste.
+Na CPU, o serviço inicia sem o `torch.compile` e sem o aquecimento, mas a transcrição é lenta: um áudio de 9 segundos levou cerca de 80 segundos em um teste com uma única temperatura. Com a configuração padrão, pode levar vários minutos.
 
 **5. Frontend**
 
@@ -103,7 +103,7 @@ pnpm dev
 
 | Método | Rota | O que faz |
 | --- | --- | --- |
-| `POST` | `/audio` | Recebe `multipart/form-data` com o campo `audio` e devolve `201` com o `id` (UUID). Responde `400` se o formulário for inválido e `500` se o áudio não puder ser salvo |
+| `POST` | `/audio` | Recebe `multipart/form-data` com o campo `audio`, devolve `201` com o `id` (UUID) e pede a transcrição. Responde `400` se o formulário for inválido e `500` se o áudio não puder ser salvo |
 | `GET` | `/audio/{id}` | Devolve os metadados do áudio. Responde `400` para id inválido e `404` se não existir |
 
 ```sh
@@ -113,13 +113,14 @@ curl http://localhost:8000/audio/<id>
 
 ## Variáveis de ambiente
 
-Todas são opcionais. Os valores padrão combinam com o Docker Compose e servem **apenas para desenvolvimento local**. Os programas não carregam arquivos `.env` sozinhos: exporte as variáveis no terminal.
+Todas são opcionais. Os valores padrão combinam com o Docker Compose e servem **apenas para desenvolvimento local**. A API e o `stt-backend` não carregam arquivos `.env` sozinhos: exporte as variáveis no terminal.
 
 ### `backend`
 
 | Variável | Padrão |
 | --- | --- |
 | `DATABASE_URL` | `postgres://user:pass@localhost:5432/audio_mail` |
+| `CORS_ALLOWED_ORIGIN` | `http://localhost:5173` |
 | `FILE_SERVER` | `localhost:8080` |
 | `FILE_SERVER_USER` | `upload_user` |
 | `FILE_SERVER_PASSWORD` | `pass` |
@@ -133,43 +134,46 @@ Todas são opcionais. Os valores padrão combinam com o Docker Compose e servem 
 | `STT_RESPONSE_ROUTINGKEY` | `response` |
 | `STT_RESPONSE_QUEUE` | `stt_response` |
 
+`CORS_ALLOWED_ORIGIN` é a origem do frontend que pode chamar a API pelo navegador. Aceita uma só, sem barra no final.
+
+### `frontend`
+
+| Variável | Padrão |
+| --- | --- |
+| `VITE_API_URL` | `http://localhost:8000` |
+
+O Vite lê essa variável ao iniciar o `pnpm dev` ou ao gerar o build. Não coloque barra no final.
+
 ### `stt-backend`
 
 | Variável | Padrão |
 | --- | --- |
-| `RABBITMQ_USERNAME` | `user` |
+| `RABBITMQ_SERVER` | `localhost:5672` |
+| `RABBITMQ_USER` | `user` |
 | `RABBITMQ_PASSWORD` | `password` |
+| `STT_REQUEST_QUEUE` | `stt_request` |
+| `STT_RESPONSE_QUEUE` | `stt_response` |
 
-No `stt-backend`, o endereço do RabbitMQ (`localhost`) e os nomes das filas (`stt_request` e `stt_response`) são fixos no código. Se mudar as filas no `backend`, mude lá também.
+São as mesmas variáveis do `backend`: use os mesmos valores nos dois serviços. No `stt-backend`, a porta em `RABBITMQ_SERVER` é opcional (padrão `5672`), e uma variável vazia usa o valor padrão.
 
 ## Estado atual
 
 **Implementado**
 
-- Gravar, ouvir e baixar o áudio no navegador
+- Gravar, ouvir, baixar e salvar o áudio pelo navegador
 - Rotas para salvar um áudio e consultar seus metadados
+- Pedido de transcrição enviado à fila depois do upload (por enquanto, sempre em português)
 - Serviço que lê pedidos da fila, transcreve e publica a resposta
 
 **Ainda não funciona**
 
-- O botão "save audio" do frontend só mostra um aviso; nada é enviado à API
-- A API tem a função que envia o áudio para transcrição (`SendAudioToStt`), mas nenhuma rota a chama
 - A API recebe as transcrições, mas só as mostra no terminal; elas não são salvas
 - Não há login nem testes automatizados
 - Quem acessa o servidor de arquivos consegue listar e baixar os áudios sem senha
-- O `stt-backend` não roda na CPU sem desligar o `torch.compile`
 
 ## Próximos passos
 
-- [ ] Ligar o botão de salvar à API (inclui configurar CORS)
-- [ ] Enviar o áudio para transcrição depois do upload
 - [ ] Salvar a transcrição no banco e mostrá-la no frontend
-- [ ] Criar `audio_files/` com a permissão certa, sem passo manual
-- [ ] Usar o `torch.compile` só quando houver GPU
-- [ ] Adicionar o `requests` ao `pyproject.toml`; hoje ele só vem como dependência de outro pacote
-- [ ] Usar um pool de conexões (`pgxpool`) na API
 - [ ] Proteger o acesso aos áudios e adicionar login
-- [ ] Usar as mesmas variáveis do RabbitMQ nos dois serviços
-- [ ] Trocar as mensagens separadas por vírgula por JSON
 - [ ] Escrever testes automatizados e configurar CI
 - [ ] Incluir a API, a transcrição e o frontend no Docker Compose
