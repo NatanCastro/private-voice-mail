@@ -13,7 +13,7 @@ import (
 	"github.com/NatanCastro/private-voice-mail/backend/internal/middleware"
 	"github.com/NatanCastro/private-voice-mail/backend/internal/rabbitmq"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/streadway/amqp"
 )
 
@@ -31,12 +31,16 @@ func run(ctx context.Context) (err error) {
 
 	envService := config.NewEnvService()
 
-	conn, err := pgx.Connect(ctx, envService.DatabaseUrl)
+	pool, err := pgxpool.New(ctx, envService.DatabaseUrl)
 	if err != nil {
+		return fmt.Errorf("Could not create the Database pool: %w", err)
+	}
+	defer pool.Close()
+	// The pool connects lazily, so ping to fail at startup if the database is unreachable.
+	if err := pool.Ping(ctx); err != nil {
 		return fmt.Errorf("Could not connect to the Database: %w", err)
 	}
-	defer conn.Close(context.Background())
-	q := database.New(conn)
+	q := database.New(pool)
 
 	rabbitClient, err := rabbitmq.NewRabbitClient(envService)
 	if err != nil {
