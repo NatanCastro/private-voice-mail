@@ -30,6 +30,8 @@ O `stt-backend` separa o núcleo (`core/`, com serviços e portas) dos adaptador
 
 A transcrição passa por uma fila porque é demorada: a API não precisa ficar esperando o resultado.
 
+O pedido só sai da fila depois que a resposta é publicada. Se o `stt-backend` parar no meio, o pedido é processado de novo, então a mesma resposta pode chegar mais de uma vez.
+
 ## Tecnologias
 
 - **API:** Go, `net/http`, PostgreSQL, sqlc e pgx

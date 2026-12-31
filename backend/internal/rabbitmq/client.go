@@ -94,8 +94,9 @@ func (client *RabbitClient) PublishMessage(route config.MessageRoute, message []
 
 	err := client.channel.Publish(
 		route.Exchange, route.RoutingKey, false, false, amqp.Publishing{
-			ContentType: "application/json",
-			Body:        message,
+			ContentType:  "application/json",
+			DeliveryMode: amqp.Persistent, // survive a RabbitMQ restart
+			Body:         message,
 		})
 	if err != nil {
 		return fmt.Errorf("failed to publish message: %v", err)
