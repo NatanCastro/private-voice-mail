@@ -28,9 +28,12 @@ func run(ctx context.Context) (err error) {
 
 	mux := http.NewServeMux()
 
-	middlewareStack := middleware.CreateStack(middleware.Logging)
-
 	envService := config.NewEnvService()
+
+	middlewareStack := middleware.CreateStack(
+		middleware.Logging,
+		middleware.CORS(envService.CorsAllowedOrigin),
+	)
 
 	pool, err := pgxpool.New(ctx, envService.DatabaseUrl)
 	if err != nil {

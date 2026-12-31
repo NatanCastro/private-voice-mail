@@ -1,14 +1,53 @@
 import React, { useState, useRef } from 'react'
 import { pipe } from 'fp-ts/lib/function'
 import { isSome, none, some, match as opMatch, Option } from 'fp-ts/lib/Option'
+import { match as eitherMatch } from 'fp-ts/lib/Either'
+import * as TE from 'fp-ts/lib/TaskEither'
 import { Button } from './ui/button'
+
+const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
+
+type SaveStatus = 'idle' | 'saving' | 'saved'
+
+const extensionByMimeType: Record<string, string> = {
+  'audio/webm': 'webm',
+  'audio/ogg': 'ogg',
+  'audio/mp4': 'm4a',
+  'audio/mpeg': 'mp3',
+  'audio/wav': 'wav',
+}
+
+// The type may carry parameters, like "audio/webm;codecs=opus".
+const recordingFileName = (mimeType: string): string => {
+  const baseType = mimeType.split(';')[0].trim().toLowerCase()
+  return `recording.${extensionByMimeType[baseType] ?? 'bin'}`
+}
+
+const uploadAudio = (file: File): TE.TaskEither<string, void> =>
+  pipe(
+    TE.tryCatch(
+      () => {
+        const body = new FormData()
+        body.append('audio', file)
+        return fetch(`${API_URL}/audio`, { method: 'POST', body })
+      },
+      () => 'Failed to save the audio. Could not reach the server.'
+    ),
+    TE.chain((response) =>
+      response.ok
+        ? TE.right(undefined)
+        : TE.left(`Failed to save the audio. Server error ${response.status}.`)
+    )
+  )
 
 export const AudioRecorder: React.FC = () => {
   const [isRecording, setIsRecording] = useState<boolean>(false)
   const [audioURL, setAudioURL] = useState<Option<string>>(none)
   const [mediaRecorder, setMediaRecorder] =
     useState<Option<MediaRecorder>>(none)
-  const [_error, setError] = useState<Option<string>>(none)
+  const [audioFile, setAudioFile] = useState<Option<File>>(none)
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle')
+  const [error, setError] = useState<Option<string>>(none)
   const audioChunksRef = useRef<Blob[]>([])
 
   const handleDataAvailable = (event: BlobEvent) => {
@@ -16,9 +55,15 @@ export const AudioRecorder: React.FC = () => {
   }
 
   const handleStopRecording = () => {
-    const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/wav' })
-    const audioUrl = URL.createObjectURL(audioBlob)
+    // Firefox clears recorder.mimeType on stop, so read it from the data.
+    const mimeType = audioChunksRef.current[0]?.type ?? ''
+    const file = new File(audioChunksRef.current, recordingFileName(mimeType), {
+      type: mimeType,
+    })
+    const audioUrl = URL.createObjectURL(file)
     setAudioURL(some(audioUrl))
+    setAudioFile(some(file))
+    setSaveStatus('idle')
     audioChunksRef.current = []
   }
 
@@ -34,6 +79,7 @@ export const AudioRecorder: React.FC = () => {
       recorder.start()
       setMediaRecorder(some(recorder))
       setIsRecording(true)
+      setSaveStatus('idle')
     } catch (error) {
       setError(
         some('Failed to access microphone. Please check your permissions.')
@@ -56,8 +102,26 @@ export const AudioRecorder: React.FC = () => {
   }
 
   const saveAudio = () => {
-    // TODO: implement saving audio to the cloud
-    window.alert('saving audio to the cloud is not implemented')
+    pipe(
+      audioFile,
+      opMatch(
+        () => {},
+        async (file) => {
+          setError(none)
+          setSaveStatus('saving')
+          pipe(
+            await uploadAudio(file)(),
+            eitherMatch(
+              (message) => {
+                setError(some(message))
+                setSaveStatus('idle')
+              },
+              () => setSaveStatus('saved')
+            )
+          )
+        }
+      )
+    )
   }
 
   const toggleRecording = () => {
@@ -74,6 +138,7 @@ export const AudioRecorder: React.FC = () => {
           variant={isRecording ? 'destructive' : 'default'}
           size={'lg'}
           className='rounded-2xl'
+          disabled={saveStatus === 'saving'}
         >
           {isRecording ? (
             'Stop Recording'
@@ -87,15 +152,35 @@ export const AudioRecorder: React.FC = () => {
             <audio controls src={audioURL.value}></audio>
             <div className='flex justify-between gap-4'>
               <Button className='rounded-2xl' size={'lg'} variant={'secondary'}>
-                <a href={audioURL.value} download="recording.wav" className='float-right'>
+                <a
+                  href={audioURL.value}
+                  download={isSome(audioFile) ? audioFile.value.name : true}
+                  className="float-right"
+                >
                   Download Recording
                 </a>
               </Button>
-              <Button className='rounded-2xl' size={'lg'} onClick={saveAudio}>
-                save audio
+              <Button
+                className="rounded-2xl"
+                size={'lg'}
+                onClick={saveAudio}
+                disabled={isRecording || saveStatus === 'saving'}
+              >
+                {saveStatus === 'saving' ? 'saving...' : 'save audio'}
               </Button>
             </div>
           </div>
+        )}
+
+        {saveStatus === 'saved' && (
+          <p role="status" className="text-zinc-50">
+            Audio saved.
+          </p>
+        )}
+        {isSome(error) && (
+          <p role="alert" className="text-red-400">
+            {error.value}
+          </p>
         )}
       </main>
 
