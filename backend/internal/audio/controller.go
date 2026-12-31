@@ -65,7 +65,7 @@ func (ac *AudioController) SaveAudio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	response, err := json.Marshal(Audio{Id: file_id, Name: file_header.Filename})
+	response, err := json.Marshal(SaveAudioResponse{Id: file_id})
 	if err != nil {
 		slog.Error("ERROR: Failed to create response JSON", slog.String("error", err.Error()))
 		http.Error(w, "Something went wrong", http.StatusInternalServerError)

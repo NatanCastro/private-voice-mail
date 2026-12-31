@@ -16,6 +16,10 @@ type Audio struct {
 	Path      string    `json:"path"`
 }
 
+type SaveAudioResponse struct {
+	Id uuid.UUID `json:"id"`
+}
+
 func CreateAudioFolder() {
 	_, err := os.Stat("audios")
 	if errors.Is(err, os.ErrNotExist) {
