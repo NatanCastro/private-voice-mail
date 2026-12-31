@@ -17,6 +17,9 @@ import (
 
 var ErrNotFound = errors.New("audio not found")
 
+// sttLanguage is the language of every audio, until the user can choose it.
+const sttLanguage = "portuguese"
+
 type AudioService struct {
 	RabbitMQClient  *rabbitmq.RabbitClient
 	FileService     *files.FileService

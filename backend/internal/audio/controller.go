@@ -64,6 +64,12 @@ func (ac *AudioController) SaveAudio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The audio is already saved: failing here would make the client retry and
+	// duplicate it.
+	if _, err := ac.store.SendAudioToStt(file_id, sttLanguage); err != nil {
+		slog.Error("ERROR: Could not request the transcription", slog.String("id", file_id.String()), slog.String("error", err.Error()))
+	}
+
 	writeJSON(w, http.StatusCreated, SaveAudioResponse{Id: file_id})
 }
 
