@@ -180,6 +180,38 @@ O Vite lê essa variável ao iniciar o `pnpm dev` ou ao gerar o build. Não colo
 
 Com exceção de `FILE_SERVER_INTERNAL`, que depende de onde cada serviço roda, use os mesmos valores do `backend`. No `stt-backend`, a porta em `RABBITMQ_SERVER` é opcional (padrão `5672`), e uma variável vazia usa o valor padrão.
 
+## Testes
+
+```sh
+# API
+cd backend
+go test -race ./...
+
+# Transcrição (não precisa do modelo Whisper)
+cd stt-backend
+poetry install --only dev
+poetry run pytest
+
+# Frontend (não tem testes, só verificações)
+cd frontend
+pnpm typecheck
+pnpm lint
+pnpm build
+```
+
+Se você já rodou `make setup`, rode `poetry install` de novo para instalar o `pytest`. Para rodar só os testes, o `poetry install --only dev` basta e não baixa o PyTorch.
+
+Os testes de integração precisam de um RabbitMQ e são pulados se `TEST_RABBITMQ_SERVER` não estiver definida. Com a infraestrutura do Docker Compose no ar:
+
+```sh
+TEST_RABBITMQ_SERVER=localhost:5672 go test -race ./...
+TEST_RABBITMQ_SERVER=localhost:5672 poetry run pytest
+```
+
+Eles usam `RABBITMQ_USER` e `RABBITMQ_PASSWORD` (padrão `user` e `password`) e filas próprias, apagadas no final.
+
+O GitHub Actions roda tudo isso em cada pull request e em cada push para `development`.
+
 ## Estado atual
 
 **Implementado**
@@ -191,14 +223,14 @@ Com exceção de `FILE_SERVER_INTERNAL`, que depende de onde cada serviço roda,
 - Serviço que lê pedidos da fila, transcreve e publica a resposta
 - Transcrição salva no banco e mostrada no navegador depois de salvar o áudio
 - Todos os serviços no Docker Compose
+- Testes automatizados da API e do stt-backend, executados no GitHub Actions junto com as verificações do frontend
 
 **Ainda não funciona**
 
 - Não há uma página com a lista de áudios salvos
-- Não há login nem testes automatizados
+- Não há login
 - Quem acessa o servidor de arquivos consegue listar e baixar os áudios sem senha
 
 ## Próximos passos
 
 - [ ] Proteger o acesso aos áudios e adicionar login
-- [ ] Escrever testes automatizados e configurar CI
