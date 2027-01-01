@@ -1,0 +1,121 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, development]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      rabbitmq: &rabbitmq
+        image: rabbitmq:4
+        env:
+          RABBITMQ_DEFAULT_USER: user
+          RABBITMQ_DEFAULT_PASS: password
+        ports:
+          - 5672:5672
+        # In memory, because a slow disk can stall the broker for seconds. The
+        # check isn't rabbitmq-diagnostics, which can break the first boot.
+        options: >-
+          --tmpfs /var/lib/rabbitmq
+          --health-cmd "bash -c '</dev/tcp/127.0.0.1/5672'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: user
+          POSTGRES_PASSWORD: pass
+          POSTGRES_DB: audio_mail
+        ports:
+          - 5432:5432
+        # Over TCP: during the first setup, Postgres answers only on its socket
+        options: >-
+          --tmpfs /var/lib/postgresql/data
+          --health-cmd "pg_isready -h 127.0.0.1 -U user -d audio_mail"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      TEST_RABBITMQ_SERVER: localhost:5672
+      TEST_DATABASE_URL: postgres://user:pass@localhost:5432/audio_mail
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: gofmt
+        run: |
+          files=$(gofmt -l .)
+          if [ -n "$files" ]; then
+            echo "Run gofmt on:"
+            echo "$files"
+            exit 1
+          fi
+      - run: go vet ./...
+      - run: go test -race ./...
+
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: stt-backend
+    services:
+      rabbitmq: *rabbitmq
+    env:
+      TEST_RABBITMQ_SERVER: localhost:5672
+      # The parallel installer of Poetry 1.8.3 hangs once in a while
+      POETRY_INSTALLER_PARALLEL: "false"
+    steps:
+      - uses: actions/checkout@v7
+      # Before setup-python, which asks Poetry where its cache is
+      - run: pipx install poetry==1.8.3
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: poetry
+          cache-dependency-path: stt-backend/poetry.lock
+      - run: poetry env use 3.12
+      - run: poetry check --lock
+      # Only the dev group: the main one has torch, which downloads GBs of CUDA
+      - run: poetry install --only dev --no-interaction
+      - run: poetry run pytest -ra
+
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      # The version that wrote pnpm-lock.yaml. Newer ones fail on dependencies
+      # with build scripts that nobody approved.
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm build

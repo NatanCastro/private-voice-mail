@@ -9,6 +9,9 @@ import type { LinksFunction } from '@remix-run/node'
 import { SpeedInsights } from '@vercel/speed-insights/remix'
 import { Analytics } from '@vercel/analytics/react';
 
+import { RecordingProvider } from '~/lib/recording'
+import { SessionProvider } from '~/lib/session'
+
 import './tailwind.css'
 
 export const links: LinksFunction = () => [
@@ -26,7 +29,7 @@ export const links: LinksFunction = () => [
 
 export function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="pt-br">
+    <html lang="en">
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -45,7 +48,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
 export default function App() {
   return (
     <>
-      <Outlet />
+      <SessionProvider>
+        <RecordingProvider>
+          <Outlet />
+        </RecordingProvider>
+      </SessionProvider>
       <SpeedInsights />
       <Analytics />
     </>

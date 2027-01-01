@@ -1,0 +1,14 @@
+# Caddy gets and renews the HTTPS certificate of the domain by itself, and
+# sends HTTP requests to HTTPS.
+{$DOMAIN} {
+	encode
+	header Strict-Transport-Security "max-age=31536000"
+
+	# The same origin for the page and the API. The API doesn't know about /api.
+	handle_path /api/* {
+		reverse_proxy api:8000
+	}
+	handle {
+		reverse_proxy frontend:3000
+	}
+}

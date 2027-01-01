@@ -1,0 +1,36 @@
+services:
+  database:
+    container_name: postgres_database
+    image: postgres:17-alpine
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Postgres runs it only when the volume is empty
+      - ../backend/sql/schema/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro,z
+    environment:
+      POSTGRES_DB: audio_mail
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: pass
+    healthcheck:
+      # Over TCP: during the first setup, Postgres answers only on its socket
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "user", "-d", "audio_mail"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+  pgadmin:
+    depends_on:
+      - database
+    image: dpage/pgadmin4
+    restart: always
+    ports:
+      - "127.0.0.1:8888:80"
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@user.com
+      PGADMIN_DEFAULT_PASSWORD: secret
+      PGADMIN_CONFIG_ENHANCED_COOKIE_PROTECTION: 'False'
+    volumes:
+      - ./servers.json:/pgadmin4/servers.json
+volumes:
+  pgdata:
