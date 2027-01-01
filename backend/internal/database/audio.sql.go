@@ -11,24 +11,75 @@ import (
 	"github.com/google/uuid"
 )
 
-const deleteAudio = `-- name: DeleteAudio :exec
-DELETE FROM Audio
-WHERE id = $1
+const claimAudios = `-- name: ClaimAudios :execrows
+UPDATE Audio
+SET user_id = $1::uuid
+WHERE user_id IS NULL
 `
 
-func (q *Queries) DeleteAudio(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deleteAudio, id)
-	return err
+func (q *Queries) ClaimAudios(ctx context.Context, userID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, claimAudios, userID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const getAudioById = `-- name: GetAudioById :one
-SELECT id, name, extension, mime_type, path, transcription_status, transcript, transcription_error, stt_requested_at, created_at
+const deleteUserAudio = `-- name: DeleteUserAudio :one
+WITH deleted AS (
+    DELETE FROM Audio
+    WHERE id = $1 AND user_id = $2::uuid
+    RETURNING path
+)
+INSERT INTO file_deletions (path, delete_after)
+SELECT path, now() FROM deleted
+ON CONFLICT (path) DO UPDATE SET delete_after = now()
+RETURNING path
+`
+
+type DeleteUserAudioParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+// Deletes the audio and schedules the deletion of its file at once, so the file
+// can't be forgotten. Returns no rows if the user has no such audio.
+func (q *Queries) DeleteUserAudio(ctx context.Context, arg DeleteUserAudioParams) (string, error) {
+	row := q.db.QueryRow(ctx, deleteUserAudio, arg.ID, arg.UserID)
+	var path string
+	err := row.Scan(&path)
+	return path, err
+}
+
+const getAudioPath = `-- name: GetAudioPath :one
+SELECT path
 FROM Audio
 WHERE id = $1
 `
 
-func (q *Queries) GetAudioById(ctx context.Context, id uuid.UUID) (Audio, error) {
-	row := q.db.QueryRow(ctx, getAudioById, id)
+// Of any user: only for the transcription requests.
+func (q *Queries) GetAudioPath(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getAudioPath, id)
+	var path string
+	err := row.Scan(&path)
+	return path, err
+}
+
+const getUserAudio = `-- name: GetUserAudio :one
+SELECT id, name, extension, mime_type, path, transcription_status, transcript, transcription_error, stt_requested_at, created_at, user_id, size
+FROM Audio
+WHERE id = $1 AND user_id = $2::uuid
+`
+
+type GetUserAudioParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+// Like every query that answers a user, it takes the user_id, so that nobody
+// reaches an audio of someone else.
+func (q *Queries) GetUserAudio(ctx context.Context, arg GetUserAudioParams) (Audio, error) {
+	row := q.db.QueryRow(ctx, getUserAudio, arg.ID, arg.UserID)
 	var i Audio
 	err := row.Scan(
 		&i.ID,
@@ -41,83 +92,55 @@ func (q *Queries) GetAudioById(ctx context.Context, id uuid.UUID) (Audio, error)
 		&i.TranscriptionError,
 		&i.SttRequestedAt,
 		&i.CreatedAt,
+		&i.UserID,
+		&i.Size,
 	)
 	return i, err
 }
 
-const insertAudio = `-- name: InsertAudio :one
-INSERT INTO Audio (id, name, extension, mime_type, path)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING id, name, extension, mime_type, path, transcription_status, transcript, transcription_error, stt_requested_at, created_at
+const getUserStorage = `-- name: GetUserStorage :one
+SELECT COALESCE(SUM(size), 0)::bigint
+FROM Audio
+WHERE user_id = $1::uuid
+`
+
+// Audios of unknown size don't count.
+func (q *Queries) GetUserStorage(ctx context.Context, userID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, getUserStorage, userID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const insertAudio = `-- name: InsertAudio :exec
+INSERT INTO Audio (id, user_id, name, extension, mime_type, path, size)
+VALUES (
+    $1, $2::uuid, $3, $4,
+    $5, $6, $7::bigint
+)
 `
 
 type InsertAudioParams struct {
 	ID        uuid.UUID
+	UserID    uuid.UUID
 	Name      string
 	Extension string
 	MimeType  string
 	Path      string
+	Size      int64
 }
 
-func (q *Queries) InsertAudio(ctx context.Context, arg InsertAudioParams) (Audio, error) {
-	row := q.db.QueryRow(ctx, insertAudio,
+func (q *Queries) InsertAudio(ctx context.Context, arg InsertAudioParams) error {
+	_, err := q.db.Exec(ctx, insertAudio,
 		arg.ID,
+		arg.UserID,
 		arg.Name,
 		arg.Extension,
 		arg.MimeType,
 		arg.Path,
+		arg.Size,
 	)
-	var i Audio
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.Extension,
-		&i.MimeType,
-		&i.Path,
-		&i.TranscriptionStatus,
-		&i.Transcript,
-		&i.TranscriptionError,
-		&i.SttRequestedAt,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
-const listAudios = `-- name: ListAudios :many
-SELECT id, name, extension, mime_type, path, transcription_status, transcript, transcription_error, stt_requested_at, created_at
-FROM Audio
-ORDER BY name
-`
-
-func (q *Queries) ListAudios(ctx context.Context) ([]Audio, error) {
-	rows, err := q.db.Query(ctx, listAudios)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []Audio
-	for rows.Next() {
-		var i Audio
-		if err := rows.Scan(
-			&i.ID,
-			&i.Name,
-			&i.Extension,
-			&i.MimeType,
-			&i.Path,
-			&i.TranscriptionStatus,
-			&i.Transcript,
-			&i.TranscriptionError,
-			&i.SttRequestedAt,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+	return err
 }
 
 const listAudiosToRequestStt = `-- name: ListAudiosToRequestStt :many
@@ -144,6 +167,53 @@ func (q *Queries) ListAudiosToRequestStt(ctx context.Context) ([]uuid.UUID, erro
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUserAudios = `-- name: ListUserAudios :many
+SELECT id, name, extension, mime_type, path, transcription_status, transcript, transcription_error, stt_requested_at, created_at, user_id, size
+FROM Audio
+WHERE user_id = $3::uuid
+ORDER BY created_at DESC, id DESC
+LIMIT $1 OFFSET $2
+`
+
+type ListUserAudiosParams struct {
+	Limit  int32
+	Offset int32
+	UserID uuid.UUID
+}
+
+func (q *Queries) ListUserAudios(ctx context.Context, arg ListUserAudiosParams) ([]Audio, error) {
+	rows, err := q.db.Query(ctx, listUserAudios, arg.Limit, arg.Offset, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Audio
+	for rows.Next() {
+		var i Audio
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Extension,
+			&i.MimeType,
+			&i.Path,
+			&i.TranscriptionStatus,
+			&i.Transcript,
+			&i.TranscriptionError,
+			&i.SttRequestedAt,
+			&i.CreatedAt,
+			&i.UserID,
+			&i.Size,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -204,20 +274,4 @@ func (q *Queries) SaveTranscriptionError(ctx context.Context, arg SaveTranscript
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const updateAudioPath = `-- name: UpdateAudioPath :exec
-UPDATE Audio
-SET path = $2
-WHERE id = $1
-`
-
-type UpdateAudioPathParams struct {
-	ID   uuid.UUID
-	Path string
-}
-
-func (q *Queries) UpdateAudioPath(ctx context.Context, arg UpdateAudioPathParams) error {
-	_, err := q.db.Exec(ctx, updateAudioPath, arg.ID, arg.Path)
-	return err
 }

@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/NatanCastro/private-voice-mail/backend/internal/audio"
+	"github.com/NatanCastro/private-voice-mail/backend/internal/auth"
 	"github.com/NatanCastro/private-voice-mail/backend/internal/config"
-	"github.com/NatanCastro/private-voice-mail/backend/internal/database"
 	"github.com/NatanCastro/private-voice-mail/backend/internal/files"
 	"github.com/NatanCastro/private-voice-mail/backend/internal/middleware"
 	"github.com/NatanCastro/private-voice-mail/backend/internal/rabbitmq"
@@ -26,6 +26,10 @@ import (
 const (
 	saveRetryDelay  = 5 * time.Second
 	shutdownTimeout = 10 * time.Second
+
+	headerTimeout          = 10 * time.Second
+	idleTimeout            = 2 * time.Minute
+	sessionCleanupInterval = time.Hour
 )
 
 // saveSttResponses saves one response at a time until ctx is canceled. A
@@ -84,7 +88,24 @@ func saveSttResponse(ctx context.Context, body []byte, audioService *audio.Audio
 	}
 }
 
-func run(ctx context.Context) (err error) {
+// deleteExpiredSessions only saves space: an expired session isn't accepted
+// even if it is still in the database.
+func deleteExpiredSessions(ctx context.Context, authService *auth.AuthService) {
+	ticker := time.NewTicker(sessionCleanupInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		if err := authService.DeleteExpiredSessions(ctx); err != nil && ctx.Err() == nil {
+			slog.Error("Trying again later", slog.String("error", err.Error()))
+		}
+	}
+}
+
+func run(ctx context.Context, envService *config.EnvService) (err error) {
 	audio.CreateAudioFolder()
 	defer func() {
 		if r := recover(); r != nil {
@@ -94,11 +115,10 @@ func run(ctx context.Context) (err error) {
 
 	mux := http.NewServeMux()
 
-	envService := config.NewEnvService()
-
 	middlewareStack := middleware.CreateStack(
 		middleware.Logging,
 		middleware.CORS(envService.CorsAllowedOrigin),
+		middleware.CSRF(envService.CorsAllowedOrigin),
 	)
 
 	pool, err := pgxpool.New(ctx, envService.DatabaseUrl)
@@ -110,7 +130,13 @@ func run(ctx context.Context) (err error) {
 	if err := pool.Ping(ctx); err != nil {
 		return fmt.Errorf("Could not connect to the Database: %w", err)
 	}
-	q := database.New(pool)
+
+	authService := auth.NewAuthService(pool)
+	// Also fails at startup if the database doesn't have the accounts yet
+	if err := authService.DeleteExpiredSessions(ctx); err != nil {
+		return fmt.Errorf("%w (an existing database must be upgraded with sql/upgrade.sql)", err)
+	}
+	authController := auth.NewAuthController(authService, envService)
 
 	rabbitClient, err := rabbitmq.NewRabbitClient(envService)
 	if err != nil {
@@ -124,10 +150,11 @@ func run(ctx context.Context) (err error) {
 	}
 
 	fileService := files.NewFileService(envService)
-	audioService := audio.NewAudioService(rabbitClient, fileService, envService, q)
-	audioController := audio.NewAudioController(audioService)
+	audioService := audio.NewAudioService(rabbitClient, fileService, envService, pool)
+	audioController := audio.NewAudioController(audioService, envService.MaxAudioBytes)
 
-	audio.BindAudioRoutes(audioController, mux)
+	auth.BindAuthRoutes(authController, mux)
+	audio.BindAudioRoutes(audioController, mux, authController.RequireUser)
 
 	// Deferred after the clients are, so they are closed only once these stop
 	ctx, stopBackground := context.WithCancel(ctx)
@@ -135,7 +162,7 @@ func run(ctx context.Context) (err error) {
 	defer background.Wait()
 	defer stopBackground()
 
-	background.Add(2)
+	background.Add(4)
 	go func() {
 		defer background.Done()
 		saveSttResponses(ctx, msgs, audioService)
@@ -144,9 +171,22 @@ func run(ctx context.Context) (err error) {
 		defer background.Done()
 		audioService.ResendSttRequests(ctx)
 	}()
+	go func() {
+		defer background.Done()
+		audioService.DeletePendingFiles(ctx)
+	}()
+	go func() {
+		defer background.Done()
+		deleteExpiredSessions(ctx, authService)
+	}()
 
 	fmt.Printf("INFO: starting server at http://%s\n", envService.ListenAddress)
-	server := &http.Server{Addr: envService.ListenAddress, Handler: middlewareStack(mux)}
+	server := &http.Server{
+		Addr:              envService.ListenAddress,
+		Handler:           middlewareStack(mux),
+		ReadHeaderTimeout: headerTimeout,
+		IdleTimeout:       idleTimeout,
+	}
 	serverError := make(chan error, 1)
 	go func() { serverError <- server.ListenAndServe() }()
 
@@ -168,7 +208,12 @@ func run(ctx context.Context) (err error) {
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx); err != nil {
+
+	envService, err := config.NewEnvService()
+	if err == nil {
+		err = run(ctx, envService)
+	}
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "%s\n", err)
 		os.Exit(1)
 	}

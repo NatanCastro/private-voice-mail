@@ -115,7 +115,10 @@ func setup(t *testing.T) *fixture {
 		t.Skip("TEST_RABBITMQ_SERVER is not set")
 	}
 
-	env := config.NewEnvService()
+	env, err := config.NewEnvService()
+	if err != nil {
+		t.Fatal(err)
+	}
 	directURL := fmt.Sprintf("amqp://%s@%s", url.UserPassword(env.RabbitMQUser, env.RabbitMQPassword), server)
 	conn, err := amqp.Dial(directURL)
 	if err != nil {
