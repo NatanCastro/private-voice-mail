@@ -22,7 +22,7 @@ func (q *Queries) DeleteAudio(ctx context.Context, id uuid.UUID) error {
 }
 
 const getAudioById = `-- name: GetAudioById :one
-SELECT id, name, extension, mime_type, path
+SELECT id, name, extension, mime_type, path, transcription_status, transcript, transcription_error, stt_requested_at, created_at
 FROM Audio
 WHERE id = $1
 `
@@ -36,6 +36,11 @@ func (q *Queries) GetAudioById(ctx context.Context, id uuid.UUID) (Audio, error)
 		&i.Extension,
 		&i.MimeType,
 		&i.Path,
+		&i.TranscriptionStatus,
+		&i.Transcript,
+		&i.TranscriptionError,
+		&i.SttRequestedAt,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -43,7 +48,7 @@ func (q *Queries) GetAudioById(ctx context.Context, id uuid.UUID) (Audio, error)
 const insertAudio = `-- name: InsertAudio :one
 INSERT INTO Audio (id, name, extension, mime_type, path)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, name, extension, mime_type, path
+RETURNING id, name, extension, mime_type, path, transcription_status, transcript, transcription_error, stt_requested_at, created_at
 `
 
 type InsertAudioParams struct {
@@ -69,12 +74,17 @@ func (q *Queries) InsertAudio(ctx context.Context, arg InsertAudioParams) (Audio
 		&i.Extension,
 		&i.MimeType,
 		&i.Path,
+		&i.TranscriptionStatus,
+		&i.Transcript,
+		&i.TranscriptionError,
+		&i.SttRequestedAt,
+		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const listAudios = `-- name: ListAudios :many
-SELECT id, name, extension, mime_type, path
+SELECT id, name, extension, mime_type, path, transcription_status, transcript, transcription_error, stt_requested_at, created_at
 FROM Audio
 ORDER BY name
 `
@@ -94,6 +104,11 @@ func (q *Queries) ListAudios(ctx context.Context) ([]Audio, error) {
 			&i.Extension,
 			&i.MimeType,
 			&i.Path,
+			&i.TranscriptionStatus,
+			&i.Transcript,
+			&i.TranscriptionError,
+			&i.SttRequestedAt,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -103,6 +118,92 @@ func (q *Queries) ListAudios(ctx context.Context) ([]Audio, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const listAudiosToRequestStt = `-- name: ListAudiosToRequestStt :many
+SELECT id
+FROM Audio
+WHERE transcription_status = 'pending'
+  AND stt_requested_at IS NULL
+  AND created_at < now() - INTERVAL '1 minute'
+ORDER BY created_at
+`
+
+// Recent audios are left out: their upload may still be requesting the
+// transcription.
+func (q *Queries) ListAudiosToRequestStt(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listAudiosToRequestStt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markSttRequested = `-- name: MarkSttRequested :exec
+UPDATE Audio
+SET stt_requested_at = now()
+WHERE id = $1
+`
+
+func (q *Queries) MarkSttRequested(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, markSttRequested, id)
+	return err
+}
+
+const saveTranscript = `-- name: SaveTranscript :execrows
+UPDATE Audio
+SET transcription_status = 'done',
+    transcript = COALESCE(transcript, $2::text),
+    transcription_error = NULL
+WHERE id = $1
+`
+
+type SaveTranscriptParams struct {
+	ID         uuid.UUID
+	Transcript string
+}
+
+// The first transcript is kept if the response is repeated.
+func (q *Queries) SaveTranscript(ctx context.Context, arg SaveTranscriptParams) (int64, error) {
+	result, err := q.db.Exec(ctx, saveTranscript, arg.ID, arg.Transcript)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const saveTranscriptionError = `-- name: SaveTranscriptionError :execrows
+UPDATE Audio
+SET transcription_status = CASE WHEN transcript IS NULL THEN 'failed' ELSE transcription_status END,
+    transcription_error = CASE WHEN transcript IS NULL THEN $2::text END
+WHERE id = $1
+`
+
+type SaveTranscriptionErrorParams struct {
+	ID                 uuid.UUID
+	TranscriptionError string
+}
+
+// Changes nothing if there is already a transcript, but still counts the row,
+// so that no rows always means an unknown audio.
+func (q *Queries) SaveTranscriptionError(ctx context.Context, arg SaveTranscriptionErrorParams) (int64, error) {
+	result, err := q.db.Exec(ctx, saveTranscriptionError, arg.ID, arg.TranscriptionError)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updateAudioPath = `-- name: UpdateAudioPath :exec

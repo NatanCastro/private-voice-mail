@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"sync"
 	"time"
 
@@ -11,7 +12,10 @@ import (
 	"github.com/streadway/amqp"
 )
 
-const reconnectDelay = 5 * time.Second
+const (
+	reconnectDelay = 5 * time.Second
+	publishTimeout = 5 * time.Second
+)
 
 type RabbitClientInterface interface {
 	ConsumeMessages(route config.MessageRoute) (<-chan amqp.Delivery, error)
@@ -48,7 +52,7 @@ func newConnection(url string) (*amqp.Connection, *amqp.Channel, error) {
 }
 
 func NewRabbitClient(envService *config.EnvService) (*RabbitClient, error) {
-	connectionURL := fmt.Sprintf("amqp://%s:%s@%s", envService.RabbitMQUser, envService.RabbitMQPassword, envService.RabbitMQServer)
+	connectionURL := fmt.Sprintf("amqp://%s@%s", url.UserPassword(envService.RabbitMQUser, envService.RabbitMQPassword), envService.RabbitMQServer)
 	conn, channel, err := newConnection(connectionURL)
 	if err != nil {
 		return nil, err
@@ -68,6 +72,12 @@ func (client *RabbitClient) currentChannel() *amqp.Channel {
 	client.mu.RLock()
 	defer client.mu.RUnlock()
 	return client.channel
+}
+
+func (client *RabbitClient) currentConnection() *amqp.Connection {
+	client.mu.RLock()
+	defer client.mu.RUnlock()
+	return client.conn
 }
 
 // declareAndBind is used by both publishers and consumers, so their options
@@ -146,20 +156,67 @@ func (client *RabbitClient) consume(route config.MessageRoute) (<-chan amqp.Deli
 	return msgs, nil
 }
 
+// PublishMessage returns nil only after RabbitMQ confirms that it has the
+// message. After a timeout the message may still have been delivered.
 func (client *RabbitClient) PublishMessage(route config.MessageRoute, message []byte) error {
-	channel := client.currentChannel()
+	ctx, cancel := context.WithTimeout(client.ctx, publishTimeout)
+	defer cancel()
+
+	// The amqp calls take no context and can block while the connection is
+	// stalled, so they run apart. They return once it recovers or is closed.
+	result := make(chan error, 1)
+	go func() { result <- client.publish(ctx, route, message) }()
+
+	select {
+	case err := <-result:
+		return err
+	case <-ctx.Done():
+		return fmt.Errorf("failed to publish message: no confirmation from RabbitMQ: %w", ctx.Err())
+	}
+}
+
+// publish opens a channel for this message alone: amqp channels can't be shared
+// by concurrent calls that wait for replies, and with a single message there is
+// only one confirmation to expect.
+func (client *RabbitClient) publish(ctx context.Context, route config.MessageRoute, message []byte) error {
+	channel, err := client.currentConnection().Channel()
+	if err != nil {
+		return fmt.Errorf("failed to open publishing channel: %w", err)
+	}
+	defer channel.Close()
+
+	if err := channel.Confirm(false); err != nil {
+		return fmt.Errorf("failed to enable publisher confirms: %w", err)
+	}
+	// Buffered, so the connection never blocks on a confirmation nobody reads
+	confirmations := channel.NotifyPublish(make(chan amqp.Confirmation, 1))
+
 	if err := declareAndBind(channel, route); err != nil {
 		return err
 	}
 
-	err := channel.Publish(
+	// Don't send a message already reported as failed
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	err = channel.Publish(
 		route.Exchange, route.RoutingKey, false, false, amqp.Publishing{
 			ContentType:  "application/json",
 			DeliveryMode: amqp.Persistent, // survive a RabbitMQ restart
 			Body:         message,
 		})
 	if err != nil {
-		return fmt.Errorf("failed to publish message: %v", err)
+		return fmt.Errorf("failed to publish message: %w", err)
+	}
+
+	// Closed without a confirmation if the channel or connection is lost
+	confirmation, ok := <-confirmations
+	if !ok {
+		return fmt.Errorf("failed to publish message: channel closed before the confirmation")
+	}
+	if !confirmation.Ack {
+		return fmt.Errorf("failed to publish message: rejected by RabbitMQ")
 	}
 	return nil
 }

@@ -11,7 +11,12 @@ type MessageRoute struct {
 }
 
 type EnvService struct {
+	ListenAddress string
+
+	// FileServer is the address in the stored file URLs, FileServerInternal is
+	// where the API uploads to. They differ when the API runs in a container.
 	FileServer         string
+	FileServerInternal string
 	FileServerUser     string
 	FileServerPassword string
 
@@ -23,6 +28,8 @@ type EnvService struct {
 	SttResponseRoute MessageRoute
 
 	DatabaseUrl string
+
+	CorsAllowedOrigin string
 }
 
 func getEnvOrDefault(variable, defaultValue string) string {
@@ -33,8 +40,13 @@ func getEnvOrDefault(variable, defaultValue string) string {
 }
 
 func NewEnvService() *EnvService {
+	fileServer := getEnvOrDefault("FILE_SERVER", "localhost:8080")
+
 	return &EnvService{
-		FileServer:         getEnvOrDefault("FILE_SERVER", "localhost:8080"),
+		ListenAddress: getEnvOrDefault("LISTEN_ADDRESS", "localhost:8000"),
+
+		FileServer:         fileServer,
+		FileServerInternal: getEnvOrDefault("FILE_SERVER_INTERNAL", fileServer),
 		FileServerUser:     getEnvOrDefault("FILE_SERVER_USER", "upload_user"),
 		FileServerPassword: getEnvOrDefault("FILE_SERVER_PASSWORD", "pass"),
 
@@ -53,5 +65,7 @@ func NewEnvService() *EnvService {
 		},
 
 		DatabaseUrl: getEnvOrDefault("DATABASE_URL", "postgres://user:pass@localhost:5432/audio_mail"),
+
+		CorsAllowedOrigin: getEnvOrDefault("CORS_ALLOWED_ORIGIN", "http://localhost:5173"),
 	}
 }

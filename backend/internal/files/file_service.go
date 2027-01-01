@@ -26,7 +26,7 @@ func (fs *FileService) Save(schema string, path string, fileName string, data []
 	userInfo := url.UserPassword(fs.EnvService.FileServerUser, fs.EnvService.FileServerPassword)
 	url := url.URL{
 		Scheme: schema,
-		Host:   fs.EnvService.FileServer,
+		Host:   fs.EnvService.FileServerInternal,
 		Path:   fmt.Sprintf("%s/%s", "files", fileName),
 		User:   userInfo,
 	}

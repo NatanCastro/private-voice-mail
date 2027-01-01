@@ -23,8 +23,10 @@ class WhisperSttService(ITranscriber):
         }
 
         self._model = self._load_model()
-        self._warmup_thread = Thread(target=self._warmup())
-        self._warmup_thread.start()
+        # The warm-up only triggers torch.compile, which is not used on the CPU
+        if torch.cuda.is_available():
+            self._warmup_thread = Thread(target=self._warmup())
+            self._warmup_thread.start()
         logger.info("WhisperSttService started")
 
     def _load_model(self):
@@ -42,9 +44,10 @@ class WhisperSttService(ITranscriber):
 
         model.generation_config.cache_implementation = "static"
         model.generation_config.max_new_tokens = 400
-        model.forward = torch.compile(
-            model.forward, mode="reduce-overhead", fullgraph=True
-        )
+        if torch.cuda.is_available():
+            model.forward = torch.compile(
+                model.forward, mode="reduce-overhead", fullgraph=True
+            )
 
         processor = AutoProcessor.from_pretrained(model_id)
 
