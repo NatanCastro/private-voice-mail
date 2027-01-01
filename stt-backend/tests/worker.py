@@ -20,6 +20,5 @@ class FakeTranscriber:
 
 
 if __name__ == "__main__":
-    RabbitMQServer(
-        SttService(AudioService(RequestService()), FakeTranscriber(), RabbitMQClient())
-    )
+    audio_service = AudioService(RequestService(), "localhost:8080", ("user", "pass"))
+    RabbitMQServer(SttService(audio_service, FakeTranscriber(), RabbitMQClient()))

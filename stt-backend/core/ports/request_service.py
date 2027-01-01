@@ -17,5 +17,10 @@ T = TypeVar("T", dict, bytes)
 
 
 class IRequestService:
-    def get(self, url: str, response_kind: ResponseKind) -> Result[T, RequestError]:
+    def get(
+        self,
+        url: str,
+        response_kind: ResponseKind,
+        credentials: tuple[str, str] | None = None,
+    ) -> Result[T, RequestError]:
         raise NotImplemented()
