@@ -35,8 +35,24 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: user
+          POSTGRES_PASSWORD: pass
+          POSTGRES_DB: audio_mail
+        ports:
+          - 5432:5432
+        # Over TCP: during the first setup, Postgres answers only on its socket
+        options: >-
+          --tmpfs /var/lib/postgresql/data
+          --health-cmd "pg_isready -h 127.0.0.1 -U user -d audio_mail"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     env:
       TEST_RABBITMQ_SERVER: localhost:5672
+      TEST_DATABASE_URL: postgres://user:pass@localhost:5432/audio_mail
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7

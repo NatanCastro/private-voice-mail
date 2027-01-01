@@ -3,6 +3,8 @@ sql:
   - engine: "postgresql"
     queries:
       - "./sql/queries/audio.sql"
+      - "./sql/queries/file_deletion.sql"
+      - "./sql/queries/user.sql"
     schema: "./sql/schema/schema.sql"
     gen:
       go:

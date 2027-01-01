@@ -20,4 +20,25 @@ type Audio struct {
 	TranscriptionError  *string
 	SttRequestedAt      pgtype.Timestamptz
 	CreatedAt           pgtype.Timestamptz
+	UserID              pgtype.UUID
+	Size                *int64
+}
+
+type FileDeletion struct {
+	Path        string
+	DeleteAfter pgtype.Timestamptz
+}
+
+type Session struct {
+	TokenHash []byte
+	UserID    uuid.UUID
+	CreatedAt pgtype.Timestamptz
+	ExpiresAt pgtype.Timestamptz
+}
+
+type User struct {
+	ID           uuid.UUID
+	Email        string
+	PasswordHash string
+	CreatedAt    pgtype.Timestamptz
 }

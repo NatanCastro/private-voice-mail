@@ -8,11 +8,22 @@ from core.services.stt_service import SttService
 from adapters.inbound.rabbitmq_server import RabbitMQServer
 
 
-def main():
-    request_service = RequestService()
-    audio_service = AudioService(
-        request_service, os.environ.get("FILE_SERVER_INTERNAL")
+def create_audio_service() -> AudioService:
+    # Same variables and defaults as the Go backend (internal/config/env.go).
+    # An empty variable counts as unset.
+    return AudioService(
+        RequestService(),
+        os.environ.get("FILE_SERVER") or "localhost:8080",
+        (
+            os.environ.get("FILE_SERVER_USER") or "upload_user",
+            os.environ.get("FILE_SERVER_PASSWORD") or "pass",
+        ),
+        os.environ.get("FILE_SERVER_INTERNAL"),
     )
+
+
+def main():
+    audio_service = create_audio_service()
     stt_whisper_service = WhisperSttService()
     rabbitmq_client = RabbitMQClient()
     stt_service = SttService(audio_service, stt_whisper_service, rabbitmq_client)
