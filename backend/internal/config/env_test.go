@@ -13,13 +13,13 @@ func TestLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if env.MaxAudioBytes != 2<<20 || env.AccountStorageBytes != 500<<20 || !env.CookieSecure {
+	if env.MaxAudioBytes != 2<<20 || env.AccountStorageBytes != 500<<20 || !env.CookieSecure || env.TrustProxy {
 		t.Errorf("unexpected values: %+v", env)
 	}
 }
 
 func TestInvalidVariables(t *testing.T) {
-	variables := map[string]string{"MAX_AUDIO_MB": "25MB", "SIGNUPS_PER_IP": "0", "LOGIN_ATTEMPTS_PER_IP": "-1", "COOKIE_SECURE": "maybe"}
+	variables := map[string]string{"MAX_AUDIO_MB": "25MB", "SIGNUPS_PER_IP": "0", "LOGIN_ATTEMPTS_PER_IP": "-1", "COOKIE_SECURE": "maybe", "TRUST_PROXY": "caddy"}
 	for name, value := range variables {
 		t.Setenv(name, value)
 	}

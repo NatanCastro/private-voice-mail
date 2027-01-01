@@ -39,6 +39,10 @@ type EnvService struct {
 	// CookieSecure makes browsers send the session cookie only over HTTPS
 	CookieSecure bool
 
+	// TrustProxy takes the IP of the client from the X-Forwarded-For of a
+	// reverse proxy. Only for when nobody can reach the API without the proxy.
+	TrustProxy bool
+
 	// Limits. The number of attempts is explained in the auth package.
 	MaxAudioBytes           int64
 	AccountStorageBytes     int64
@@ -57,12 +61,12 @@ func getEnvOrDefault(variable, defaultValue string) string {
 	return defaultValue
 }
 
-// limits reads positive numbers, and keeps the errors of all of them.
-type limits struct {
+// settings reads positive numbers and booleans, and keeps the errors of all of them.
+type settings struct {
 	errs []error
 }
 
-func (l *limits) get(variable string, defaultValue int64) int64 {
+func (s *settings) get(variable string, defaultValue int64) int64 {
 	text := os.Getenv(variable)
 	if text == "" {
 		return defaultValue
@@ -70,8 +74,20 @@ func (l *limits) get(variable string, defaultValue int64) int64 {
 	// 31 bits, so that the megabytes still fit when converted to bytes
 	value, err := strconv.ParseInt(text, 10, 32)
 	if err != nil || value < 1 {
-		l.errs = append(l.errs, fmt.Errorf("invalid %s %q: expected a positive whole number", variable, text))
+		s.errs = append(s.errs, fmt.Errorf("invalid %s %q: expected a positive whole number", variable, text))
 		return defaultValue
+	}
+	return value
+}
+
+func (s *settings) getBool(variable string) bool {
+	text := os.Getenv(variable)
+	if text == "" {
+		return false
+	}
+	value, err := strconv.ParseBool(text)
+	if err != nil {
+		s.errs = append(s.errs, fmt.Errorf("invalid %s %q: expected true or false", variable, text))
 	}
 	return value
 }
@@ -79,15 +95,7 @@ func (l *limits) get(variable string, defaultValue int64) int64 {
 // NewEnvService fails if a variable has an invalid value, instead of running
 // with a limit or a protection other than the intended one.
 func NewEnvService() (*EnvService, error) {
-	var limits limits
-
-	cookieSecure := false
-	if text := os.Getenv("COOKIE_SECURE"); text != "" {
-		var err error
-		if cookieSecure, err = strconv.ParseBool(text); err != nil {
-			limits.errs = append(limits.errs, fmt.Errorf("invalid COOKIE_SECURE %q: expected true or false", text))
-		}
-	}
+	var settings settings
 
 	fileServer := getEnvOrDefault("FILE_SERVER", "localhost:8080")
 
@@ -117,14 +125,15 @@ func NewEnvService() (*EnvService, error) {
 
 		CorsAllowedOrigin: getEnvOrDefault("CORS_ALLOWED_ORIGIN", "http://localhost:5173"),
 
-		CookieSecure: cookieSecure,
+		CookieSecure: settings.getBool("COOKIE_SECURE"),
+		TrustProxy:   settings.getBool("TRUST_PROXY"),
 
-		MaxAudioBytes:           limits.get("MAX_AUDIO_MB", 25) * megabyte,
-		AccountStorageBytes:     limits.get("ACCOUNT_STORAGE_MB", 500) * megabyte,
-		MaxJsonBytes:            limits.get("MAX_JSON_BYTES", 4096),
-		LoginAttemptsPerAccount: int(limits.get("LOGIN_ATTEMPTS_PER_ACCOUNT", 10)),
-		LoginAttemptsPerIp:      int(limits.get("LOGIN_ATTEMPTS_PER_IP", 60)),
-		SignUpsPerIp:            int(limits.get("SIGNUPS_PER_IP", 20)),
+		MaxAudioBytes:           settings.get("MAX_AUDIO_MB", 25) * megabyte,
+		AccountStorageBytes:     settings.get("ACCOUNT_STORAGE_MB", 500) * megabyte,
+		MaxJsonBytes:            settings.get("MAX_JSON_BYTES", 4096),
+		LoginAttemptsPerAccount: int(settings.get("LOGIN_ATTEMPTS_PER_ACCOUNT", 10)),
+		LoginAttemptsPerIp:      int(settings.get("LOGIN_ATTEMPTS_PER_IP", 60)),
+		SignUpsPerIp:            int(settings.get("SIGNUPS_PER_IP", 20)),
 	}
-	return env, errors.Join(limits.errs...)
+	return env, errors.Join(settings.errs...)
 }

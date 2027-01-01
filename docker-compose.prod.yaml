@@ -57,6 +57,8 @@ services:
       FILE_SERVER_PASSWORD: ${FILE_SERVER_PASSWORD:?}
       CORS_ALLOWED_ORIGIN: https://${DOMAIN:?}
       COOKIE_SECURE: "true"
+      # Safe because only Caddy can reach the API
+      TRUST_PROXY: "true"
       MAX_AUDIO_MB: ${MAX_AUDIO_MB:-}
       ACCOUNT_STORAGE_MB: ${ACCOUNT_STORAGE_MB:-}
       LOGIN_ATTEMPTS_PER_ACCOUNT: ${LOGIN_ATTEMPTS_PER_ACCOUNT:-}
