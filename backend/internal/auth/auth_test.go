@@ -164,8 +164,31 @@ func TestClientIp(t *testing.T) {
 		request := httptest.NewRequest(http.MethodGet, "/", nil)
 		request.RemoteAddr = address
 		request.Header.Set("X-Forwarded-For", "198.51.100.1")
-		if got := clientIp(request); got != want {
+		if got := clientIp(request, false); got != want {
 			t.Errorf("%s: expected %s, got %s", address, want, got)
+		}
+	}
+}
+
+func TestClientIpBehindProxy(t *testing.T) {
+	for name, tt := range map[string]struct {
+		forwarded []string
+		want      string
+	}{
+		"one address":              {[]string{"198.51.100.1"}, "198.51.100.1"},
+		"IPv6":                     {[]string{"2001:db8:1:2:3:4:5:6"}, "2001:db8:1:2::/64"},
+		"address sent by client":   {[]string{"203.0.113.9, 198.51.100.1"}, "198.51.100.1"},
+		"header sent by client":    {[]string{"203.0.113.9", "198.51.100.1"}, "198.51.100.1"},
+		"without the header":       {nil, "192.0.2.1"},
+		"header without addresses": {[]string{"198.51.100.1, unknown"}, "192.0.2.1"},
+	} {
+		request := httptest.NewRequest(http.MethodGet, "/", nil)
+		request.RemoteAddr = "192.0.2.1:1234"
+		for _, value := range tt.forwarded {
+			request.Header.Add("X-Forwarded-For", value)
+		}
+		if got := clientIp(request, true); got != tt.want {
+			t.Errorf("%s: expected %s, got %s", name, tt.want, got)
 		}
 	}
 }

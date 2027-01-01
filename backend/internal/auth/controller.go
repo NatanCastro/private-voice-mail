@@ -23,11 +23,12 @@ const (
 
 // How long it takes to get all the attempts of each limit back.
 //
-// Behind Docker's port mapping every client can have the same IP, so the
-// limits by IP must be enough for everybody together, and give the attempts
-// back fast. What slows down guessing a password is the limit by account. It
-// can also refuse its owner, so it counts only failures and gives one attempt
-// back every 30 seconds. Sessions already open are never affected.
+// Behind Docker's port mapping, or a proxy without TRUST_PROXY, every client
+// can have the same IP. So the limits by IP must be enough for everybody
+// together, and give the attempts back fast. What slows down guessing a
+// password is the limit by account. It can also refuse its owner, so it counts
+// only failures and gives one attempt back every 30 seconds. Sessions already
+// open are never affected.
 const (
 	loginAccountWindow = 5 * time.Minute
 	loginIpWindow      = time.Minute
@@ -44,6 +45,7 @@ func BindAuthRoutes(ac *AuthController, mux *http.ServeMux) {
 type AuthController struct {
 	service      *AuthService
 	cookieSecure bool
+	trustProxy   bool
 	maxJsonBytes int64
 	// Of requests that need a session and don't have it
 	maxDrainBytes int64
@@ -57,6 +59,7 @@ func NewAuthController(service *AuthService, env *config.EnvService) *AuthContro
 	return &AuthController{
 		service:      service,
 		cookieSecure: env.CookieSecure,
+		trustProxy:   env.TrustProxy,
 		maxJsonBytes: env.MaxJsonBytes,
 		// An audio of the maximum size, and the rest of its form
 		maxDrainBytes: env.MaxAudioBytes + 64<<10,
@@ -110,7 +113,7 @@ func (ac *AuthController) Register(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if wait, ok := ac.signUpsByIp.take(clientIp(r)); !ok {
+	if wait, ok := ac.signUpsByIp.take(clientIp(r, ac.trustProxy)); !ok {
 		tooManyRequests(w, wait)
 		return
 	}
@@ -128,7 +131,7 @@ func (ac *AuthController) Login(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if wait, ok := ac.loginsByIp.take(clientIp(r)); !ok {
+	if wait, ok := ac.loginsByIp.take(clientIp(r, ac.trustProxy)); !ok {
 		tooManyRequests(w, wait)
 		return
 	}

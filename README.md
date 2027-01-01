@@ -84,7 +84,7 @@ O `make setup` cria o `.env.prod`, com o domínio e senhas aleatórias, e não o
 
 Os dados de produção ficam em volumes próprios (`private-voice-mail-prod_*`), inclusive os áudios. Não há backup automático.
 
-Qualquer pessoa que abrir a página pode criar uma conta, e os e-mails não são verificados. Há limites por conta, mas não há um limite para o total de contas, de disco ou de transcrições na fila. Atrás do Caddy, a API vê todos com o mesmo IP, então os limites por IP valem para todos juntos.
+Qualquer pessoa que abrir a página pode criar uma conta, e os e-mails não são verificados. Há limites por conta, mas não há um limite para o total de contas, de disco ou de transcrições na fila. Os limites por IP valem para cada pessoa, com o IP que o Caddy informa à API. Dependendo da rede do Docker, quem acessa por IPv6 pode aparecer com um IP só.
 
 ### Atualizar uma versão anterior
 
@@ -205,6 +205,7 @@ Todas são opcionais. Os valores padrão combinam com o Docker Compose e servem 
 | `STT_RESPONSE_ROUTINGKEY` | `response` |
 | `STT_RESPONSE_QUEUE` | `stt_response` |
 | `COOKIE_SECURE` | `false` |
+| `TRUST_PROXY` | `false` |
 | `MAX_AUDIO_MB` | `25` |
 | `ACCOUNT_STORAGE_MB` | `500` |
 | `MAX_JSON_BYTES` | `4096` |
@@ -212,9 +213,9 @@ Todas são opcionais. Os valores padrão combinam com o Docker Compose e servem 
 | `LOGIN_ATTEMPTS_PER_IP` | `60` |
 | `SIGNUPS_PER_IP` | `20` |
 
-Use `COOKIE_SECURE=true` com HTTPS. `MAX_AUDIO_MB` pode ser no máximo 400, o limite do Nginx. `MAX_JSON_BYTES` é o tamanho máximo do JSON das rotas `/auth`.
+Use `COOKIE_SECURE=true` com HTTPS. Use `TRUST_PROXY=true` só se a API estiver atrás de um proxy reverso e ninguém puder acessá-la sem passar por ele: o IP de cada pessoa passa a vir do último endereço do cabeçalho `X-Forwarded-For`. `MAX_AUDIO_MB` pode ser no máximo 400, o limite do Nginx. `MAX_JSON_BYTES` é o tamanho máximo do JSON das rotas `/auth`.
 
-As tentativas de login e cadastro voltam aos poucos: todas as de uma conta em 5 minutos (só os erros contam), as de um IP em 1 minuto e os cadastros de um IP em 1 hora. No Docker, todos podem ter o mesmo IP.
+As tentativas de login e cadastro voltam aos poucos: todas as de uma conta em 5 minutos (só os erros contam), as de um IP em 1 minuto e os cadastros de um IP em 1 hora. Em desenvolvimento, no Docker, todos podem ter o mesmo IP.
 
 `FILE_SERVER` é o endereço salvo nas URLs dos áudios. `FILE_SERVER_INTERNAL` é o endereço que o serviço usa para acessar o Nginx, quando é diferente (no Docker Compose, `nginx:80`).
 
