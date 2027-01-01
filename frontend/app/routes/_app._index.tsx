@@ -9,9 +9,5 @@ export const meta: MetaFunction = () => {
 }
 
 export default function Index() {
-  return (
-    <div className="bg-zinc-800 h-screen grid place-items-center">
-      <AudioRecorder />
-    </div>
-  )
+  return <AudioRecorder />
 }

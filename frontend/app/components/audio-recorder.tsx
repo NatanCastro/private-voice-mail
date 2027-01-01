@@ -1,22 +1,32 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { pipe } from 'fp-ts/lib/function'
 import { isSome, none, some, match as opMatch, Option } from 'fp-ts/lib/Option'
-import { getOrElse, match as eitherMatch } from 'fp-ts/lib/Either'
-import * as TE from 'fp-ts/lib/TaskEither'
+import * as O from 'fp-ts/lib/Option'
+import { match as eitherMatch } from 'fp-ts/lib/Either'
+import {
+  Audio,
+  errorMessage,
+  fetchAudio,
+  hasStatus,
+  uploadAudio,
+} from '~/lib/api'
+import { Recording, useRecording } from '~/lib/recording'
+import { useApiErrorHandler, useUser } from '~/lib/session'
+import { usePolling } from '~/lib/use-polling'
+import { Transcription } from './transcription'
 import { Button } from './ui/button'
 
-const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
+const saveErrors = {
+  400: 'The server did not accept this audio.',
+  413: 'This audio is too large to save. You can still download it.',
+  507: 'Your account has no space left. Delete some of your audios and save again. This recording stays here meanwhile.',
+}
 
-const POLL_INTERVAL_MS = 3000
-const POLL_TIMEOUT_MS = 10000
-
-type SaveStatus = 'idle' | 'saving' | 'saved'
-
-// Part of what GET /audio/{id} returns.
-type Transcription =
-  | { status: 'pending' }
-  | { status: 'done'; transcript: string }
-  | { status: 'failed'; error: string }
+const pendingAudio: Pick<Audio, 'status' | 'transcript' | 'error'> = {
+  status: 'pending',
+  transcript: null,
+  error: null,
+}
 
 const extensionByMimeType: Record<string, string> = {
   'audio/webm': 'webm',
@@ -32,125 +42,109 @@ const recordingFileName = (mimeType: string): string => {
   return `recording.${extensionByMimeType[baseType] ?? 'bin'}`
 }
 
-const uploadAudio = (file: File): TE.TaskEither<string, string> =>
-  pipe(
-    TE.tryCatch(
-      () => {
-        const body = new FormData()
-        body.append('audio', file)
-        return fetch(`${API_URL}/audio`, { method: 'POST', body })
-      },
-      () => 'Failed to save the audio. Could not reach the server.'
-    ),
-    TE.chain((response) =>
-      response.ok
-        ? TE.tryCatch(
-            async () => ((await response.json()) as { id: string }).id,
-            () => 'The audio was saved, but the server response is invalid.'
-          )
-        : TE.left(`Failed to save the audio. Server error ${response.status}.`)
-    )
-  )
+const stopTracks = (recorder: MediaRecorder) =>
+  recorder.stream.getTracks().forEach((track) => track.stop())
 
-const fetchTranscription = (
-  audioId: string
-): TE.TaskEither<string, Transcription> =>
-  TE.tryCatch(
-    async () => {
-      const response = await fetch(`${API_URL}/audio/${audioId}`, {
-        signal: AbortSignal.timeout(POLL_TIMEOUT_MS),
-      })
-      if (!response.ok) throw new Error(`Server error ${response.status}`)
-      return (await response.json()) as Transcription
-    },
-    (reason) => String(reason)
-  )
-
-const transcriptionText = (transcription: Transcription): string => {
-  switch (transcription.status) {
-    case 'pending':
-      return 'transcribing...'
-    case 'done':
-      return transcription.transcript.trim() || 'No speech found in the audio.'
-    case 'failed':
-      return `Failed to transcribe the audio. ${transcription.error}.`
-  }
+// Stopping the tracks turns the microphone off.
+const stopRecorder = (recorder: MediaRecorder) => {
+  if (recorder.state !== 'inactive') recorder.stop()
+  stopTracks(recorder)
 }
 
 export const AudioRecorder: React.FC = () => {
-  const [isRecording, setIsRecording] = useState<boolean>(false)
-  const [audioURL, setAudioURL] = useState<Option<string>>(none)
+  const user = useUser()
+  const handleApiError = useApiErrorHandler()
+  const [recording, setRecording] = useRecording()
   const [mediaRecorder, setMediaRecorder] =
     useState<Option<MediaRecorder>>(none)
-  const [audioFile, setAudioFile] = useState<Option<File>>(none)
-  const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle')
-  const [savedAudioId, setSavedAudioId] = useState<Option<string>>(none)
-  const [transcription, setTranscription] = useState<Transcription>({
-    status: 'pending',
-  })
+  const [audioURL, setAudioURL] = useState<Option<string>>(none)
+  const [transcription, setTranscription] = useState(pendingAudio)
   const [error, setError] = useState<Option<string>>(none)
-  const audioChunksRef = useRef<Blob[]>([])
+  const mounted = useRef(false)
+
+  const isRecording = isSome(mediaRecorder)
+  const file = isSome(recording) ? recording.value.file : null
+  const save: Recording['save'] = isSome(recording)
+    ? recording.value.save
+    : { status: 'idle' }
+  const savedId = save.status === 'saved' ? save.id : null
 
   useEffect(() => {
-    setTranscription({ status: 'pending' })
-    if (!isSome(savedAudioId)) return
-
-    let stopped = false
-    let timer: ReturnType<typeof setTimeout>
-
-    const poll = async () => {
-      const result = await fetchTranscription(savedAudioId.value)()
-      if (stopped) return
-
-      // An error may be temporary, so it counts as still pending.
-      const current = pipe(
-        result,
-        getOrElse((): Transcription => ({ status: 'pending' }))
-      )
-      setTranscription(current)
-      if (current.status === 'pending') {
-        timer = setTimeout(poll, POLL_INTERVAL_MS)
-      }
-    }
-    poll()
-
+    mounted.current = true
     return () => {
-      stopped = true
-      clearTimeout(timer)
+      mounted.current = false
     }
-  }, [savedAudioId])
+  }, [])
 
-  const handleDataAvailable = (event: BlobEvent) => {
-    audioChunksRef.current.push(event.data)
-  }
+  // Leaving the page ends the recording, and what was recorded is kept.
+  useEffect(
+    () => () => {
+      if (isSome(mediaRecorder)) stopRecorder(mediaRecorder.value)
+    },
+    [mediaRecorder]
+  )
 
-  const handleStopRecording = () => {
-    // Firefox clears recorder.mimeType on stop, so read it from the data.
-    const mimeType = audioChunksRef.current[0]?.type ?? ''
-    const file = new File(audioChunksRef.current, recordingFileName(mimeType), {
-      type: mimeType,
-    })
-    const audioUrl = URL.createObjectURL(file)
-    setAudioURL(some(audioUrl))
-    setAudioFile(some(file))
-    setSaveStatus('idle')
-    audioChunksRef.current = []
-  }
+  useEffect(() => {
+    if (!file) return
+    const url = URL.createObjectURL(file)
+    setAudioURL(some(url))
+    return () => {
+      setAudioURL(none)
+      URL.revokeObjectURL(url)
+    }
+  }, [file])
+
+  useEffect(() => setTranscription(pendingAudio), [savedId])
+
+  usePolling(
+    async () => {
+      if (savedId === null) return
+      pipe(
+        await fetchAudio(savedId)(),
+        eitherMatch(
+          (apiError) =>
+            handleApiError(apiError, () => {
+              // Other errors may be temporary, so it counts as still pending.
+              if (hasStatus(apiError, 404)) {
+                setTranscription({
+                  status: 'failed',
+                  transcript: null,
+                  error: 'The audio was deleted',
+                })
+              }
+            }),
+          setTranscription
+        )
+      )
+    },
+    savedId !== null && !isRecording && transcription.status === 'pending'
+  )
 
   const startRecording = async () => {
     try {
       setError(none)
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       const recorder = new MediaRecorder(stream)
+      if (!mounted.current) {
+        stopTracks(recorder)
+        return
+      }
+      const chunks: Blob[] = []
 
-      recorder.ondataavailable = handleDataAvailable
-      recorder.onstop = handleStopRecording
+      recorder.ondataavailable = (event) => chunks.push(event.data)
+      recorder.onstop = () => {
+        // Firefox clears recorder.mimeType on stop, so read it from the data.
+        const mimeType = chunks[0]?.type ?? ''
+        const file = new File(chunks, recordingFileName(mimeType), {
+          type: mimeType,
+        })
+        setRecording(
+          some({ file, ownerId: user.id, save: { status: 'idle' } })
+        )
+      }
 
       recorder.start()
       setMediaRecorder(some(recorder))
-      setIsRecording(true)
-      setSaveStatus('idle')
-      setSavedAudioId(none)
     } catch (error) {
       setError(
         some('Failed to access microphone. Please check your permissions.')
@@ -158,52 +152,51 @@ export const AudioRecorder: React.FC = () => {
     }
   }
 
-  const stopRecording = () => {
+  const saveAudio = async ({ file }: Recording) => {
+    // The person may leave the page or record again during the upload.
+    const setSave = (save: Recording['save']) =>
+      setRecording(
+        O.map((current) =>
+          current.file === file ? { ...current, save } : current
+        )
+      )
+
+    setError(none)
+    setSave({ status: 'saving' })
+    pipe(
+      await uploadAudio(file)(),
+      eitherMatch(
+        (apiError) => {
+          setSave({ status: 'idle' })
+          handleApiError(apiError, () =>
+            setError(
+              some(
+                apiError.type === 'invalid-response'
+                  ? 'The audio was saved, but the server response is invalid.'
+                  : `Failed to save the audio. ${errorMessage(apiError, saveErrors)}`
+              )
+            )
+          )
+        },
+        ({ id }) => setSave({ status: 'saved', id })
+      )
+    )
+  }
+
+  const toggleRecording = () =>
     pipe(
       mediaRecorder,
       opMatch(
-        () => { },
-        (mr) => {
-          mr.stop()
-          setIsRecording(false)
-          setMediaRecorder(none)
-        }
+        () => {
+          startRecording()
+        },
+        // The effect above stops the recorder.
+        () => setMediaRecorder(none)
       )
     )
-  }
-
-  const saveAudio = () => {
-    pipe(
-      audioFile,
-      opMatch(
-        () => {},
-        async (file) => {
-          setError(none)
-          setSaveStatus('saving')
-          pipe(
-            await uploadAudio(file)(),
-            eitherMatch(
-              (message) => {
-                setError(some(message))
-                setSaveStatus('idle')
-              },
-              (id) => {
-                setSaveStatus('saved')
-                setSavedAudioId(some(id))
-              }
-            )
-          )
-        }
-      )
-    )
-  }
-
-  const toggleRecording = () => {
-    isRecording ? stopRecording() : startRecording()
-  }
 
   return (
-    <div className='w-svw h-svh flex flex-col items-center justify-between p-4 text-white'>
+    <div className='w-full grow flex flex-col items-center justify-between gap-8 p-4 text-white'>
       <h1 className="text-4xl text-zinc-50">Audio Recorder</h1>
 
       <main className='flex flex-col items-center gap-8'>
@@ -212,7 +205,7 @@ export const AudioRecorder: React.FC = () => {
           variant={isRecording ? 'destructive' : 'default'}
           size={'lg'}
           className='rounded-2xl'
-          disabled={saveStatus === 'saving'}
+          disabled={save.status === 'saving'}
         >
           {isRecording ? (
             'Stop Recording'
@@ -221,16 +214,15 @@ export const AudioRecorder: React.FC = () => {
           )}
         </Button>
 
-        {isSome(audioURL) && (
+        {isSome(recording) && isSome(audioURL) && (
           <div className='flex flex-col gap-8 items-center'>
             {/* eslint-disable-next-line jsx-a11y/media-has-caption -- a recording just made has no captions */}
             <audio controls src={audioURL.value}></audio>
-            <div className='flex justify-between gap-4'>
-              <Button className='rounded-2xl' size={'lg'} variant={'secondary'}>
+            <div className='flex flex-wrap justify-center gap-4'>
+              <Button asChild className='rounded-2xl' size={'lg'} variant={'secondary'}>
                 <a
                   href={audioURL.value}
-                  download={isSome(audioFile) ? audioFile.value.name : true}
-                  className="float-right"
+                  download={recording.value.file.name}
                 >
                   Download Recording
                 </a>
@@ -238,40 +230,34 @@ export const AudioRecorder: React.FC = () => {
               <Button
                 className="rounded-2xl"
                 size={'lg'}
-                onClick={saveAudio}
-                disabled={isRecording || saveStatus === 'saving'}
+                onClick={() => saveAudio(recording.value)}
+                disabled={isRecording || save.status !== 'idle'}
               >
-                {saveStatus === 'saving' ? 'saving...' : 'save audio'}
+                {save.status === 'saving' ? 'saving...' : 'save audio'}
               </Button>
             </div>
           </div>
         )}
 
-        {saveStatus === 'saved' && (
-          <p role="status" className="text-zinc-50">
-            Audio saved.
-          </p>
-        )}
-        {isSome(savedAudioId) && (
-          <p
-            role="status"
-            className={`max-w-prose max-h-60 overflow-y-auto whitespace-pre-wrap break-words ${
-              transcription.status === 'failed'
-                ? 'text-red-400'
-                : 'text-zinc-50'
-            }`}
-          >
-            {transcriptionText(transcription)}
-          </p>
-        )}
+        <div role="status" className="flex flex-col items-center gap-8 empty:hidden">
+          {savedId !== null && (
+            <>
+              <p className="text-zinc-50">Audio saved.</p>
+              <Transcription
+                audio={transcription}
+                className="max-w-prose max-h-60 overflow-y-auto"
+              />
+            </>
+          )}
+        </div>
         {isSome(error) && (
-          <p role="alert" className="text-red-400">
+          <p role="alert" className="max-w-prose text-center text-red-400">
             {error.value}
           </p>
         )}
       </main>
 
-      <footer className='w-svw px-4 text-justify'>
+      <footer className='w-full text-justify'>
         Lorem ipsum dolor, sit amet consectetur adipisicing elit. Ipsum blanditiis repellendus et eligendi cumque eos mollitia, consectetur ea labore illo quae. Sequi inventore ullam doloremque? Tenetur numquam quaerat rerum ratione?
         Nam alias rerum deserunt, consectetur architecto dolorum eveniet possimus non dignissimos esse enim vel incidunt odit nulla porro rem delectus culpa saepe similique expedita animi, sed vitae? Dolores, architecto sapiente!
       </footer>
