@@ -44,12 +44,15 @@ func TestCORS(t *testing.T) {
 			handler.ServeHTTP(recorder, request)
 			header := recorder.Result().Header
 
-			wantOrigin, wantMethods, wantHeaders := "", "", ""
+			wantOrigin, wantCredentials, wantExposed, wantMethods, wantHeaders := "", "", "", "", ""
 			if tt.wantAllowed {
-				wantOrigin = allowedOrigin
+				wantOrigin, wantCredentials = allowedOrigin, "true"
+			}
+			if tt.wantAllowed && !tt.wantPreflight {
+				wantExposed = "Retry-After"
 			}
 			if tt.wantAllowed && tt.wantPreflight {
-				wantMethods, wantHeaders = "GET, POST", "Content-Type"
+				wantMethods, wantHeaders = "GET, POST, DELETE", "Content-Type"
 			}
 			wantStatus := http.StatusTeapot
 			if tt.wantPreflight {
@@ -63,10 +66,12 @@ func TestCORS(t *testing.T) {
 				t.Errorf("expected status %d, got %d", wantStatus, recorder.Code)
 			}
 			for name, want := range map[string]string{
-				"Access-Control-Allow-Origin":  wantOrigin,
-				"Access-Control-Allow-Methods": wantMethods,
-				"Access-Control-Allow-Headers": wantHeaders,
-				"Vary":                         "Origin",
+				"Access-Control-Allow-Origin":      wantOrigin,
+				"Access-Control-Allow-Credentials": wantCredentials,
+				"Access-Control-Expose-Headers":    wantExposed,
+				"Access-Control-Allow-Methods":     wantMethods,
+				"Access-Control-Allow-Headers":     wantHeaders,
+				"Vary":                             "Origin",
 			} {
 				if got := header.Get(name); got != want {
 					t.Errorf("%s: expected %q, got %q", name, want, got)

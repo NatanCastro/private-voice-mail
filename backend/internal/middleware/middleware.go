@@ -23,3 +23,8 @@ func (w *WrappedWritter) WriteHeader(statusCode int) {
 	w.ResponseWriter.WriteHeader(statusCode)
 	w.statusCode = statusCode
 }
+
+// Unwrap lets http.ResponseController reach the original writer.
+func (w *WrappedWritter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
