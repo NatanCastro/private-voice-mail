@@ -52,6 +52,14 @@ flowchart LR
 
 **The core of `stt-backend` is separate from the details.** `core/` has the rules and the interfaces; RabbitMQ and Whisper are adapters. The tests run without downloading the model.
 
+### A bug worth investigating
+
+Transcribing a 9-second audio took about 5 minutes, and the text changed every time. That was odd, because Whisper's first attempt isn't random: it only picks words at random after rejecting an attempt and trying again.
+
+I logged the confidence score of each attempt, and all of them were minus infinity. The version of the `transformers` library in use removed the end marker from the text before computing the score, so it compared each word with the wrong position. Even a perfect transcript was rejected, and the result always came from the sixth attempt, the most random one.
+
+A newer version already had the fix. With it, the same audio takes about 1 minute, and the text no longer changes between runs. The measurements are in [PR #17](https://github.com/NatanCastro/private-voice-mail/pull/17).
+
 ## Run it on your computer
 
 You need Docker with Compose, and `make`.
