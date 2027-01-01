@@ -12,7 +12,7 @@ from core.ports.transcriber import ITranscriber
 class WhisperSttService(ITranscriber):
     _base_kwargs: dict
 
-    def __init__(self) -> None:
+    def __init__(self, model_id: str) -> None:
         self._base_kwargs = {
             "max_new_tokens": 400,
             "compression_ratio_threshold": 1.35,  # zlib compression ratio threshold (in token space)
@@ -22,20 +22,18 @@ class WhisperSttService(ITranscriber):
             "return_timestamps": True,
         }
 
-        self._model = self._load_model()
+        self._model = self._load_model(model_id)
         # The warm-up only triggers torch.compile, which is not used on the CPU
         if torch.cuda.is_available():
             self._warmup_thread = Thread(target=self._warmup())
             self._warmup_thread.start()
-        logger.info("WhisperSttService started")
+        logger.info(f"WhisperSttService started with {model_id}")
 
-    def _load_model(self):
+    def _load_model(self, model_id: str):
         torch.set_float32_matmul_precision("high")
 
         device = "cuda:0" if torch.cuda.is_available() else "cpu"
         torch_dtype = torch.float16 if torch.cuda.is_available() else torch.float32
-
-        model_id = "openai/whisper-large-v3-turbo"
 
         model = AutoModelForSpeechSeq2Seq.from_pretrained(
             model_id, torch_dtype=torch_dtype

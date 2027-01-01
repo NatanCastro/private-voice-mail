@@ -8,7 +8,7 @@ Voicemail with automatic transcription: record an audio in the browser and get t
 
 ![An audio is recorded, saved, transcribed and shown in the list](docs/images/demo.gif)
 
-*A real Whisper transcription, in Portuguese. The recording and the wait were shortened: without a GPU, transcribing takes a few minutes.*
+*A real Whisper transcription, in Portuguese. The recording and the wait were shortened: without a GPU, transcribing takes about a minute.*
 
 | Recorder | My audios |
 | --- | --- |
@@ -38,7 +38,7 @@ flowchart LR
 
 ## Technical decisions
 
-**A queue between the API and the transcription.** Transcribing takes from seconds to minutes. With RabbitMQ, the upload gets its answer right away, and the transcription service handles one audio at a time, at its own pace.
+**A queue between the API and the transcription.** Transcribing can take minutes. With RabbitMQ, the upload gets its answer right away, and the transcription service handles one audio at a time, at its own pace.
 
 **No request is lost.** `stt-backend` only acknowledges a request after publishing the response, and the API only acknowledges the response after saving it in the database. If either stops halfway, RabbitMQ delivers the message again. That means a message can arrive twice, so saving one again doesn't change a finished transcript.
 
@@ -61,7 +61,13 @@ make setup
 make dev
 ```
 
-Open `http://localhost:5173` and create an account. The first time, it downloads the Whisper model (about 1.6 GB). The image only uses the CPU: a 9-second audio took about 7.5 minutes in one test.
+Open `http://localhost:5173` and create an account. The first time, it downloads the Whisper model (about 1.6 GB). The image only uses the CPU, and a 9-second audio took about a minute in one test.
+
+To try it faster, use a smaller model. With `small` (about 1 GB), the same audio took 11 seconds, with almost the same text:
+
+```sh
+make dev WHISPER_MODEL=small
+```
 
 More details, in Portuguese:
 

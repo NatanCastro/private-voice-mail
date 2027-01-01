@@ -78,6 +78,7 @@ O Vite lê essa variável ao iniciar o `pnpm dev` ou ao gerar o build. Não colo
 | `RABBITMQ_SERVER` | `localhost:5672` |
 | `RABBITMQ_USER` | `user` |
 | `RABBITMQ_PASSWORD` | `password` |
+| `WHISPER_MODEL` | `large-v3-turbo` (ou `tiny`, `base`, `small`, `medium`, `large-v3`) |
 | `STT_REQUEST_QUEUE` | `stt_request` |
 | `STT_RESPONSE_QUEUE` | `stt_response` |
 | `FILE_SERVER` | `localhost:8080` |
@@ -85,6 +86,6 @@ O Vite lê essa variável ao iniciar o `pnpm dev` ou ao gerar o build. Não colo
 | `FILE_SERVER_USER` | `upload_user` |
 | `FILE_SERVER_PASSWORD` | `pass` |
 
-Com exceção de `FILE_SERVER_INTERNAL`, que depende de onde cada serviço roda, use os mesmos valores do `backend`. No `stt-backend`, a porta em `RABBITMQ_SERVER` é opcional (padrão `5672`), e uma variável vazia usa o valor padrão.
+Com exceção de `WHISPER_MODEL`, que só existe aqui, e de `FILE_SERVER_INTERNAL`, que depende de onde cada serviço roda, use os mesmos valores do `backend`. No `stt-backend`, a porta em `RABBITMQ_SERVER` é opcional (padrão `5672`), e uma variável vazia usa o valor padrão.
 
 A senha do servidor de arquivos só é enviada a `FILE_SERVER` ou, se definido, a `FILE_SERVER_INTERNAL`. Para trocá-la, mude também `nginx/.htpasswd`.
