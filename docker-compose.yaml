@@ -1,12 +1,14 @@
 include:
   - "./postgres/docker-compose.yaml"
 
+# The ports are published only to this computer: the default passwords are
+# public, and would give a whole network access to the audios of every account.
 services:
   nginx:
     container_name: file_server
     build: ./nginx
     ports:
-      - "8080:80"
+      - "127.0.0.1:8080:80"
     volumes:
       - ./audio_files:/usr/share/nginx/html/audio_files:rw,z
       - ./nginx/.htpasswd:/etc/nginx/.htpasswd
@@ -19,8 +21,8 @@ services:
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
     environment:
       - RABBITMQ_DEFAULT_USER=user
       - RABBITMQ_DEFAULT_PASS=password
@@ -47,6 +49,8 @@ services:
       FILE_SERVER: localhost:8080
       FILE_SERVER_INTERNAL: nginx:80
       CORS_ALLOWED_ORIGIN: http://localhost:5173
+      # Set to "true" if the API is served over HTTPS
+      COOKIE_SECURE: "false"
     depends_on:
       database:
         condition: service_healthy

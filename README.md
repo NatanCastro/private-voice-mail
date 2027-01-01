@@ -8,9 +8,9 @@ Correio de voz com transcrição automática. A ideia é gravar um áudio no nav
 
 ```mermaid
 flowchart LR
-    F["Frontend<br/>Remix"] -->|"áudio (HTTP POST)"| A["API REST<br/>Go"]
+    F["Frontend<br/>Remix"] -->|"conta e áudios (HTTP)"| A["API REST<br/>Go"]
     A -->|metadados| P[(PostgreSQL)]
-    A -->|"arquivo (HTTP PUT)"| N["Nginx<br/>arquivos"]
+    A -->|"arquivos (HTTP, com senha)"| N["Nginx<br/>arquivos"]
     A -->|stt_request| R{{RabbitMQ}}
     R -->|stt_request| S["stt-backend<br/>Python + Whisper"]
     S -->|baixa o áudio| N
@@ -20,10 +20,10 @@ flowchart LR
 
 | Pasta | Função |
 | --- | --- |
-| `frontend/` | Grava, reproduz e baixa o áudio no navegador, o envia à API e mostra a transcrição |
-| `backend/` | API REST: envia o arquivo ao Nginx, grava os metadados no PostgreSQL, pede a transcrição e salva o resultado |
+| `frontend/` | Cadastro e login, grava, reproduz e baixa o áudio no navegador, o envia à API e lista os áudios salvos com a transcrição |
+| `backend/` | API REST: contas e sessões, envia o arquivo ao Nginx, grava os metadados no PostgreSQL, pede a transcrição e salva o resultado |
 | `stt-backend/` | Lê pedidos da fila, baixa o áudio, transcreve e publica o resultado |
-| `nginx/` | Servidor de arquivos, com upload protegido por usuário e senha |
+| `nginx/` | Servidor de arquivos, com leitura e escrita protegidas por usuário e senha |
 | `postgres/` | PostgreSQL e pgAdmin em Docker Compose |
 
 O `stt-backend` separa o núcleo (`core/`, com serviços e portas) dos adaptadores (`adapters/`, com RabbitMQ e Whisper).
@@ -35,6 +35,8 @@ O pedido só sai da fila depois que a resposta é publicada. Se o `stt-backend` 
 Se o RabbitMQ estiver fora do ar no momento do upload, o áudio é salvo mesmo assim e a API responde `201`. Ela tenta de novo a cada 30 segundos e envia o pedido quando o RabbitMQ voltar.
 
 A API salva a transcrição no banco e só então confirma a resposta na fila. Respostas repetidas não alteram uma transcrição já salva.
+
+O navegador nunca acessa o Nginx: a API confere de quem é o áudio e repassa o arquivo. Ao apagar um áudio, ele some do banco na hora; se o arquivo não puder ser apagado, a API tenta de novo depois.
 
 As mensagens são JSON. O pedido tem `audio_id`, `audio_url` e `language`; a resposta tem `audio_id`, `status` (`Ok` ou `Failure`) e `transcript` ou, em caso de falha, `error`.
 
@@ -52,11 +54,14 @@ Para rodar tudo no Docker, você só precisa do Docker com Compose. Para rodar o
 Se você já tinha o banco de uma versão anterior, atualize-o antes de iniciar a API. O comando mantém os dados e pode ser repetido:
 
 ```sh
+docker compose stop api
 docker compose up -d database
 docker compose exec -T database psql -U user -d audio_mail < backend/sql/upgrade.sql
 ```
 
-Os áudios antigos ficam pendentes, e a API pede a transcrição deles.
+Depois, inicie o projeto com `--build`: a imagem antiga do Nginx deixa os arquivos públicos.
+
+Os áudios antigos ficam sem dono e não aparecem para ninguém. Crie sua conta no navegador e entregue-os a ela com o comando `claim-audios` (veja [Comandos do operador](#comandos-do-operador)). Os que não têm transcrição ficam pendentes, e a API pede a transcrição deles.
 
 ### Tudo no Docker
 
@@ -64,7 +69,7 @@ Os áudios antigos ficam pendentes, e a API pede a transcrição deles.
 docker compose up -d --build
 ```
 
-Abra `http://localhost:5173`. Na primeira vez, o serviço de transcrição baixa o modelo Whisper (cerca de 1,6 GB) para um volume do Docker; acompanhe com `docker compose logs -f stt`. A imagem usa só a CPU, então a transcrição é lenta: o áudio de exemplo, de 9 segundos, levou cerca de 7 minutos e meio em um teste.
+Abra `http://localhost:5173` e crie uma conta para começar a gravar. Use `localhost`, e não `127.0.0.1`, ou o login não funciona. Na primeira vez, o serviço de transcrição baixa o modelo Whisper (cerca de 1,6 GB) para um volume do Docker; acompanhe com `docker compose logs -f stt`. A imagem usa só a CPU, então a transcrição é lenta: o áudio de exemplo, de 9 segundos, levou cerca de 7 minutos e meio em um teste.
 
 ### Serviços em terminais
 
@@ -118,16 +123,46 @@ pnpm dev
 | pgAdmin | `http://localhost:8888` |
 | PostgreSQL | `localhost:5432` |
 
+Todas as portas aceitam conexões só deste computador. O Nginx pede usuário e senha.
+
+### Comandos do operador
+
+```sh
+# Entrega os áudios sem dono a uma conta
+docker compose exec api /server claim-audios voce@exemplo.com
+
+# Troca a senha de uma conta e encerra as sessões dela
+docker compose exec api /server reset-password voce@exemplo.com
+```
+
+Fora do Docker, dentro de `backend/`, use `go run ./cmd/server claim-audios voce@exemplo.com`. A senha nova aparece na tela enquanto é digitada. Como o projeto não envia e-mails, `reset-password` é a única forma de recuperar uma conta.
+
+### Fora deste computador
+
+Coloque o frontend e a API atrás de um proxy com HTTPS, no mesmo site (por exemplo, `app.exemplo.com` e `api.exemplo.com`). Defina `COOKIE_SECURE=true`, ajuste `CORS_ALLOWED_ORIGIN` e `VITE_API_URL` e troque todas as senhas padrão. Sem HTTPS, as senhas e os cookies trafegam abertos.
+
+Qualquer pessoa que abrir a página pode criar uma conta, e os e-mails não são verificados. Há limites por conta, mas não há um limite para o total de contas, de disco ou de transcrições na fila.
+
 ## API
 
 | Método | Rota | O que faz |
 | --- | --- | --- |
-| `POST` | `/audio` | Recebe `multipart/form-data` com o campo `audio`, devolve `201` com o `id` (UUID) e pede a transcrição. Responde `400` se o formulário for inválido e `500` se o áudio não puder ser salvo |
-| `GET` | `/audio/{id}` | Devolve os metadados do áudio, o `status` da transcrição (`pending`, `done` ou `failed`), o `transcript` e o `error`. Responde `400` para id inválido e `404` se não existir |
+| `POST` | `/auth/register` | Recebe `{"email", "password"}` em JSON, com senha de 10 a 128 caracteres, cria a conta e entra. `201`, `400`, `409`, `429` |
+| `POST` | `/auth/login` | Entra, com o mesmo JSON. `200`, `400`, `401`, `429` |
+| `POST` | `/auth/logout` | Sai. `204` |
+| `GET` | `/auth/me` | Devolve a conta atual. `200`, `401` |
+| `POST` | `/audio` | Recebe `multipart/form-data` com o campo `audio`, devolve o `id` (UUID) e pede a transcrição. `201`, `400`, `401`, `413` (arquivo grande demais), `507` (conta sem espaço), `500` |
+| `GET` | `/audio?page=1` | Lista os áudios da conta, 20 por página, do mais novo ao mais antigo. `200`, `400`, `401` |
+| `GET` | `/audio/{id}` | Devolve os metadados do áudio, o `status` da transcrição (`pending`, `done` ou `failed`), o `transcript` e o `error`. `200`, `400`, `401`, `404` |
+| `GET` | `/audio/{id}/file` | Devolve o arquivo. Aceita `Range`. `200`, `206`, `400`, `401`, `404` |
+| `DELETE` | `/audio/{id}` | Apaga o áudio e o arquivo. `204`, `400`, `401`, `404` |
+
+A sessão fica em um cookie e dura 30 dias. Um áudio de outra conta responde `404`. O `429` traz o cabeçalho `Retry-After`.
 
 ```sh
-curl -F "audio=@stt-backend/audio_samples/audio_sample.mp3" http://localhost:8000/audio
-curl http://localhost:8000/audio/<id>
+curl -c cookies.txt -H "Content-Type: application/json" -d '{"email":"voce@exemplo.com","password":"uma senha longa"}' http://localhost:8000/auth/register
+curl -b cookies.txt -F "audio=@stt-backend/audio_samples/audio_sample.mp3;type=audio/mpeg" http://localhost:8000/audio
+curl -b cookies.txt http://localhost:8000/audio
 ```
 
 ## Variáveis de ambiente
@@ -154,6 +189,17 @@ Todas são opcionais. Os valores padrão combinam com o Docker Compose e servem 
 | `STT_RESPONSE_EXCHANGE` | `stt_reponse_exchange` |
 | `STT_RESPONSE_ROUTINGKEY` | `response` |
 | `STT_RESPONSE_QUEUE` | `stt_response` |
+| `COOKIE_SECURE` | `false` |
+| `MAX_AUDIO_MB` | `25` |
+| `ACCOUNT_STORAGE_MB` | `500` |
+| `MAX_JSON_BYTES` | `4096` |
+| `LOGIN_ATTEMPTS_PER_ACCOUNT` | `10` |
+| `LOGIN_ATTEMPTS_PER_IP` | `60` |
+| `SIGNUPS_PER_IP` | `20` |
+
+Use `COOKIE_SECURE=true` com HTTPS. `MAX_AUDIO_MB` pode ser no máximo 400, o limite do Nginx. `MAX_JSON_BYTES` é o tamanho máximo do JSON das rotas `/auth`.
+
+As tentativas de login e cadastro voltam aos poucos: todas as de uma conta em 5 minutos (só os erros contam), as de um IP em 1 minuto e os cadastros de um IP em 1 hora. No Docker, todos podem ter o mesmo IP.
 
 `FILE_SERVER` é o endereço salvo nas URLs dos áudios. `FILE_SERVER_INTERNAL` é o endereço que o serviço usa para acessar o Nginx, quando é diferente (no Docker Compose, `nginx:80`).
 
@@ -176,9 +222,14 @@ O Vite lê essa variável ao iniciar o `pnpm dev` ou ao gerar o build. Não colo
 | `RABBITMQ_PASSWORD` | `password` |
 | `STT_REQUEST_QUEUE` | `stt_request` |
 | `STT_RESPONSE_QUEUE` | `stt_response` |
+| `FILE_SERVER` | `localhost:8080` |
 | `FILE_SERVER_INTERNAL` | vazio (usa o endereço da URL) |
+| `FILE_SERVER_USER` | `upload_user` |
+| `FILE_SERVER_PASSWORD` | `pass` |
 
 Com exceção de `FILE_SERVER_INTERNAL`, que depende de onde cada serviço roda, use os mesmos valores do `backend`. No `stt-backend`, a porta em `RABBITMQ_SERVER` é opcional (padrão `5672`), e uma variável vazia usa o valor padrão.
+
+A senha do servidor de arquivos só é enviada a `FILE_SERVER` ou, se definido, a `FILE_SERVER_INTERNAL`. Para trocá-la, mude também `nginx/.htpasswd`.
 
 ## Testes
 
@@ -201,14 +252,14 @@ pnpm build
 
 Se você já rodou `make setup`, rode `poetry install` de novo para instalar o `pytest`. Para rodar só os testes, o `poetry install --only dev` basta e não baixa o PyTorch.
 
-Os testes de integração precisam de um RabbitMQ e são pulados se `TEST_RABBITMQ_SERVER` não estiver definida. Com a infraestrutura do Docker Compose no ar:
+Os testes de integração precisam de um RabbitMQ e, na API, também de um PostgreSQL. Eles são pulados se `TEST_RABBITMQ_SERVER` e `TEST_DATABASE_URL` não estiverem definidas. Com a infraestrutura do Docker Compose no ar:
 
 ```sh
-TEST_RABBITMQ_SERVER=localhost:5672 go test -race ./...
+TEST_DATABASE_URL=postgres://user:pass@localhost:5432/audio_mail TEST_RABBITMQ_SERVER=localhost:5672 go test -race ./...
 TEST_RABBITMQ_SERVER=localhost:5672 poetry run pytest
 ```
 
-Eles usam `RABBITMQ_USER` e `RABBITMQ_PASSWORD` (padrão `user` e `password`) e filas próprias, apagadas no final.
+Eles usam `RABBITMQ_USER` e `RABBITMQ_PASSWORD` (padrão `user` e `password`) e filas próprias, apagadas no final. Cada teste com banco cria e apaga o seu, então o usuário precisa poder criar bancos.
 
 O GitHub Actions roda tudo isso em cada pull request e em cada push para `development`.
 
@@ -216,8 +267,10 @@ O GitHub Actions roda tudo isso em cada pull request e em cada push para `develo
 
 **Implementado**
 
+- Cadastro, login e logout com e-mail e senha; cada áudio pertence a uma conta
 - Gravar, ouvir, baixar e salvar o áudio pelo navegador
-- Rotas para salvar um áudio e consultar seus metadados e sua transcrição
+- Página com os áudios salvos de cada pessoa: ouvir, ler a transcrição e apagar
+- Limites de tamanho por áudio, de espaço por conta e de tentativas de login
 - Pedido de transcrição enviado à fila depois do upload (por enquanto, sempre em português)
 - Reenvio dos pedidos de transcrição que falharam no upload
 - Serviço que lê pedidos da fila, transcreve e publica a resposta
@@ -227,10 +280,10 @@ O GitHub Actions roda tudo isso em cada pull request e em cada push para `develo
 
 **Ainda não funciona**
 
-- Não há uma página com a lista de áudios salvos
-- Não há login
-- Quem acessa o servidor de arquivos consegue listar e baixar os áudios sem senha
+- Não há verificação de e-mail nem recuperação de senha pelo navegador
+- Não há um limite global de contas, disco ou transcrições
 
 ## Próximos passos
 
-- [ ] Proteger o acesso aos áudios e adicionar login
+- [ ] Enviar e-mails para verificar a conta e recuperar a senha
+- [ ] Limitar o uso total do servidor
