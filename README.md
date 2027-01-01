@@ -52,6 +52,14 @@ flowchart LR
 
 **Núcleo separado dos detalhes no `stt-backend`.** O `core/` define as regras e as interfaces; o RabbitMQ e o Whisper são adaptadores. Os testes rodam sem baixar o modelo.
 
+### Um bug que valeu a investigação
+
+A transcrição de um áudio de 9 segundos levava cerca de 5 minutos, e o texto mudava a cada vez. Isso era estranho, porque a primeira tentativa do Whisper não é aleatória: ele só sorteia palavras quando rejeita uma tentativa e repete.
+
+Registrei a nota de confiança de cada tentativa, e todas eram menos infinito. A versão da biblioteca `transformers` em uso removia o marcador de fim do texto antes de calcular a nota, então comparava cada palavra com a posição errada. Até uma transcrição perfeita era rejeitada, e o resultado era sempre o da sexta tentativa, a mais aleatória.
+
+Uma versão mais nova já corrigia o erro. Com ela, o mesmo áudio leva cerca de 1 minuto, e o texto não muda mais entre as execuções. As medições estão no [PR #17](https://github.com/NatanCastro/private-voice-mail/pull/17).
+
 ## Rodar no seu computador
 
 Você precisa do Docker com Compose e do `make`.
