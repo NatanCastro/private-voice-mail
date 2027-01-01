@@ -14,6 +14,7 @@ import (
 
 	"github.com/NatanCastro/private-voice-mail/backend/internal/audio"
 	"github.com/NatanCastro/private-voice-mail/backend/internal/auth"
+	"github.com/NatanCastro/private-voice-mail/backend/internal/command"
 	"github.com/NatanCastro/private-voice-mail/backend/internal/config"
 	"github.com/NatanCastro/private-voice-mail/backend/internal/files"
 	"github.com/NatanCastro/private-voice-mail/backend/internal/middleware"
@@ -211,7 +212,11 @@ func main() {
 
 	envService, err := config.NewEnvService()
 	if err == nil {
-		err = run(ctx, envService)
+		if args := os.Args[1:]; len(args) > 0 {
+			err = command.Run(ctx, envService, args, os.Stdin, os.Stdout)
+		} else {
+			err = run(ctx, envService)
+		}
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%s\n", err)
