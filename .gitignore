@@ -1,1 +1,3 @@
 audio_files/*
+.env.prod
+.env.prod.tmp

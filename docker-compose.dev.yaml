@@ -1,0 +1,48 @@
+# Development: the apps reload when their code changes. Used with the base file:
+#   docker compose -f docker-compose.yaml -f docker-compose.dev.yaml up --build --watch
+# or "make dev". Without --watch, nothing reloads.
+services:
+  api:
+    build:
+      target: dev
+    init: true
+    develop:
+      watch:
+        - action: rebuild
+          path: ./backend/go.mod
+        # Starting the container compiles the code
+        - action: sync+restart
+          path: ./backend
+          target: /src
+          ignore:
+            - audios/
+  stt:
+    # The files must be writable to be updated
+    user: root
+    develop:
+      watch:
+        - action: rebuild
+          path: ./stt-backend/poetry.lock
+        # Loads the Whisper model again, which is slow without a GPU
+        - action: sync+restart
+          path: ./stt-backend
+          target: /app
+          ignore:
+            - .venv/
+            - tests/
+            - "**/__pycache__/"
+  frontend:
+    build:
+      target: dev
+    init: true
+    develop:
+      watch:
+        - action: rebuild
+          path: ./frontend/pnpm-lock.yaml
+        # Vite updates the page by itself
+        - action: sync
+          path: ./frontend
+          target: /app
+          ignore:
+            - node_modules/
+            - build/
