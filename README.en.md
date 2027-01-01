@@ -84,11 +84,10 @@ More details, in Portuguese:
 
 ## Tests
 
-The API and `stt-backend` have unit and integration tests, with a real PostgreSQL and RabbitMQ. They cover, for example, a service killed in the middle of a transcription, and a connection lost before a message is confirmed. GitHub Actions runs them on every pull request, along with the frontend checks.
+The API and `stt-backend` have unit and integration tests, with a real PostgreSQL and RabbitMQ. They cover, for example, a service killed in the middle of a transcription, and a connection lost before a message is confirmed. The frontend ones use the real pages with a fake API: recording and saving, not losing the recording when the upload fails or the session ends, signing in and deleting an audio. GitHub Actions runs all of them on every pull request.
 
 ## Limitations
 
 - Audios are always transcribed as Portuguese.
-- The frontend has type checking and linting, but no automated tests.
 - There is no email verification, and no password recovery in the browser.
 - There are limits per account, but not on the total number of accounts, disk use or transcriptions.

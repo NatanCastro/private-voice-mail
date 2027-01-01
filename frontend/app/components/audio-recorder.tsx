@@ -60,7 +60,7 @@ export const AudioRecorder: React.FC = () => {
   const [audioURL, setAudioURL] = useState<Option<string>>(none)
   const [transcription, setTranscription] = useState(pendingAudio)
   const [error, setError] = useState<Option<string>>(none)
-  const mounted = useRef(false)
+  const mounted = useRef(true)
 
   const isRecording = isSome(mediaRecorder)
   const file = isSome(recording) ? recording.value.file : null

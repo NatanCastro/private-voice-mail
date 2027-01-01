@@ -30,6 +30,7 @@ services:
       PGADMIN_DEFAULT_EMAIL: admin@user.com
       PGADMIN_DEFAULT_PASSWORD: secret
       PGADMIN_CONFIG_ENHANCED_COOKIE_PROTECTION: 'False'
+      PGADMIN_LISTEN_ADDRESS: 0.0.0.0 # The default fails on hosts without IPv6
     volumes:
       - ./servers.json:/pgadmin4/servers.json
 volumes:
