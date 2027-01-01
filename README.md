@@ -82,7 +82,7 @@ O Caddy obtém o certificado HTTPS e atende o frontend em `https://voz.exemplo.c
 
 O `make setup` cria o `.env.prod`, com o domínio e senhas aleatórias, e não o altera se ele já existir. **Guarde uma cópia dele:** os volumes do banco e do RabbitMQ só funcionam com as senhas com que foram criados. Esse arquivo também aceita `MAX_AUDIO_MB`, `ACCOUNT_STORAGE_MB`, `LOGIN_ATTEMPTS_PER_ACCOUNT`, `LOGIN_ATTEMPTS_PER_IP`, `SIGNUPS_PER_IP`, `HTTP_PORT` e `HTTPS_PORT`.
 
-Os dados de produção ficam em volumes próprios (`private-voice-mail-prod_*`), inclusive os áudios. Não há backup automático.
+Os dados de produção ficam em volumes próprios (`private-voice-mail-prod_*`), inclusive os áudios. Configure um [backup](#backup) diário.
 
 Qualquer pessoa que abrir a página pode criar uma conta, e os e-mails não são verificados. Há limites por conta, mas não há um limite para o total de contas, de disco ou de transcrições na fila. Os limites por IP valem para cada pessoa, com o IP que o Caddy informa à API. Dependendo da rede do Docker, quem acessa por IPv6 pode aparecer com um IP só.
 
@@ -91,6 +91,31 @@ Qualquer pessoa que abrir a página pode criar uma conta, e os e-mails não são
 Depois de baixar a versão nova, rode `make setup` de novo (com `ENV=prod` em produção) e inicie o projeto. Ele atualiza o banco e mantém os dados. Só o banco: `make upgrade`.
 
 Os áudios de antes das contas ficam sem dono e não aparecem para ninguém. Crie sua conta no navegador e entregue-os a ela com `make claim-audios` (veja [Comandos do operador](#comandos-do-operador)). Os que não têm transcrição ficam pendentes, e a API pede a transcrição deles.
+
+### Backup
+
+```sh
+make backup                                  # salva em backups/
+make restore FILE=backups/<arquivo>.tar.gz   # troca os dados atuais pelos do backup
+```
+
+Em produção, acrescente `ENV=prod`. O backup tem as contas, os áudios e as transcrições em um arquivo só, e é feito com o projeto rodando.
+
+O `make restore` pede uma confirmação, para a API e a transcrição e salva os dados atuais em outro backup antes de trocá-los. Depois dele, todos precisam entrar de novo, e as transcrições pendentes são pedidas outra vez. Um backup de uma versão anterior também funciona: o banco é atualizado. Os backups com `before-restore` no nome não são apagados pelo `KEEP`: apague-os quando não precisar mais deles.
+
+Para um backup diário em produção, que mantém os 7 mais novos, adicione ao `crontab -e` do servidor:
+
+```
+0 3 * * * cd /caminho/do/projeto && mkdir -p backups && make backup ENV=prod KEEP=7 >> backups/backup.log 2>&1
+```
+
+**Copie os backups para outro lugar.** Se ficarem só no servidor, são perdidos junto com ele. Por exemplo, a partir de outro computador:
+
+```sh
+rsync -a servidor:/caminho/do/projeto/backups/ backups-do-servidor/
+```
+
+Os arquivos não são criptografados e têm áudios privados, então guarde-os em um lugar seguro. Guarde também o `.env.prod`, que não entra no backup. Para recuperar tudo em um servidor novo, copie os dois para lá e rode `make setup ENV=prod`, `make restore ENV=prod FILE=...` e `make up ENV=prod`.
 
 ### Serviços em terminais
 
