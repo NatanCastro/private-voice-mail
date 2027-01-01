@@ -1,4 +1,5 @@
 audio_files/*
+.env
 .env.prod
 .env.prod.tmp
 backups/
