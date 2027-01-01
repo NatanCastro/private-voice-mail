@@ -158,8 +158,9 @@ cd stt-backend
 poetry install --only dev
 poetry run pytest
 
-# Frontend (não tem testes, só verificações)
+# Frontend
 cd frontend
+pnpm test
 pnpm typecheck
 pnpm lint
 pnpm build

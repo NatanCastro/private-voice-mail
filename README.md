@@ -82,11 +82,10 @@ make dev WHISPER_MODEL=small
 
 ## Testes
 
-A API e o `stt-backend` têm testes unitários e de integração, com PostgreSQL e RabbitMQ de verdade. Eles cobrem, por exemplo, um serviço encerrado no meio de uma transcrição e uma conexão perdida antes da confirmação de uma mensagem. O GitHub Actions os roda em cada pull request, com as verificações do frontend.
+A API e o `stt-backend` têm testes unitários e de integração, com PostgreSQL e RabbitMQ de verdade. Eles cobrem, por exemplo, um serviço encerrado no meio de uma transcrição e uma conexão perdida antes da confirmação de uma mensagem. Os do frontend usam as páginas de verdade com uma API simulada: gravar e salvar, não perder a gravação quando o envio falha ou a sessão termina, entrar na conta e apagar um áudio. O GitHub Actions roda todos em cada pull request.
 
 ## Limitações
 
 - A transcrição é sempre em português.
-- O frontend tem verificação de tipos e lint, mas não tem testes automatizados.
 - Não há verificação de e-mail nem recuperação de senha pelo navegador.
 - Há limites por conta, mas não para o total de contas, de disco ou de transcrições.
