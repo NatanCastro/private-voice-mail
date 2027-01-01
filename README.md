@@ -25,6 +25,7 @@ flowchart LR
 | `stt-backend/` | Lê pedidos da fila, baixa o áudio, transcreve e publica o resultado |
 | `nginx/` | Servidor de arquivos, com leitura e escrita protegidas por usuário e senha |
 | `postgres/` | PostgreSQL e pgAdmin em Docker Compose |
+| `caddy/` | HTTPS e endereço público, só em produção |
 
 O `stt-backend` separa o núcleo (`core/`, com serviços e portas) dos adaptadores (`adapters/`, com RabbitMQ e Whisper).
 
@@ -49,31 +50,51 @@ As mensagens são JSON. O pedido tem `audio_id`, `audio_url` e `language`; a res
 
 ## Como rodar
 
-Para rodar tudo no Docker, você só precisa do Docker com Compose. Para rodar os serviços em terminais, também precisa de Go 1.23.1+, Python 3.10 a 3.12, Poetry, FFmpeg, Node.js 20+ e pnpm.
+Para rodar tudo no Docker, você só precisa do Docker com Compose e do `make`. Para rodar os serviços em terminais, também precisa de Go 1.23.1+, Python 3.10 a 3.12, Poetry, FFmpeg, Node.js 20+ e pnpm.
 
-Se você já tinha o banco de uma versão anterior, atualize-o antes de iniciar a API. O comando mantém os dados e pode ser repetido:
+O `Makefile` tem os comandos do projeto inteiro. Rode `make` para ver a lista.
 
-```sh
-docker compose stop api
-docker compose up -d database
-docker compose exec -T database psql -U user -d audio_mail < backend/sql/upgrade.sql
-```
-
-Depois, inicie o projeto com `--build`: a imagem antiga do Nginx deixa os arquivos públicos.
-
-Os áudios antigos ficam sem dono e não aparecem para ninguém. Crie sua conta no navegador e entregue-os a ela com o comando `claim-audios` (veja [Comandos do operador](#comandos-do-operador)). Os que não têm transcrição ficam pendentes, e a API pede a transcrição deles.
-
-### Tudo no Docker
+### Desenvolvimento
 
 ```sh
-docker compose up -d --build
+make setup   # constrói as imagens e prepara o banco
+make dev     # roda tudo neste terminal; Ctrl+C para
 ```
 
-Abra `http://localhost:5173` e crie uma conta para começar a gravar. Use `localhost`, e não `127.0.0.1`, ou o login não funciona. Na primeira vez, o serviço de transcrição baixa o modelo Whisper (cerca de 1,6 GB) para um volume do Docker; acompanhe com `docker compose logs -f stt`. A imagem usa só a CPU, então a transcrição é lenta: o áudio de exemplo, de 9 segundos, levou cerca de 7 minutos e meio em um teste.
+Abra `http://localhost:5173` e crie uma conta para começar a gravar. Use `localhost`, e não `127.0.0.1`, ou o login não funciona.
+
+Com `make dev`, as mudanças no código são aplicadas sozinhas: o frontend atualiza a página, a API compila de novo e a transcrição reinicia, o que carrega o modelo outra vez. Para rodar em segundo plano, sem isso, use `make up`.
+
+Na primeira vez, o serviço de transcrição baixa o modelo Whisper (cerca de 1,6 GB) para um volume do Docker; acompanhe com `make logs SERVICE=stt`. A imagem usa só a CPU, então a transcrição é lenta: o áudio de exemplo, de 9 segundos, levou cerca de 7 minutos e meio em um teste.
+
+`docker compose up -d --build`, sem o `Makefile`, também sobe tudo, com as imagens finais em vez das de desenvolvimento.
+
+### Produção
+
+Você precisa de um servidor com Docker, com as portas 80 e 443 abertas, e de um domínio apontando para ele.
+
+```sh
+make setup ENV=prod DOMAIN=voz.exemplo.com
+make up ENV=prod
+```
+
+O Caddy obtém o certificado HTTPS e atende o frontend em `https://voz.exemplo.com` e a API em `https://voz.exemplo.com/api`. Nenhum outro serviço fica exposto, e o pgAdmin não é iniciado.
+
+O `make setup` cria o `.env.prod`, com o domínio e senhas aleatórias, e não o altera se ele já existir. **Guarde uma cópia dele:** os volumes do banco e do RabbitMQ só funcionam com as senhas com que foram criados. Esse arquivo também aceita `MAX_AUDIO_MB`, `ACCOUNT_STORAGE_MB`, `LOGIN_ATTEMPTS_PER_ACCOUNT`, `LOGIN_ATTEMPTS_PER_IP`, `SIGNUPS_PER_IP`, `HTTP_PORT` e `HTTPS_PORT`.
+
+Os dados de produção ficam em volumes próprios (`private-voice-mail-prod_*`), inclusive os áudios. Não há backup automático.
+
+Qualquer pessoa que abrir a página pode criar uma conta, e os e-mails não são verificados. Há limites por conta, mas não há um limite para o total de contas, de disco ou de transcrições na fila. Atrás do Caddy, a API vê todos com o mesmo IP, então os limites por IP valem para todos juntos.
+
+### Atualizar uma versão anterior
+
+Depois de baixar a versão nova, rode `make setup` de novo (com `ENV=prod` em produção) e inicie o projeto. Ele atualiza o banco e mantém os dados. Só o banco: `make upgrade`.
+
+Os áudios de antes das contas ficam sem dono e não aparecem para ninguém. Crie sua conta no navegador e entregue-os a ela com `make claim-audios` (veja [Comandos do operador](#comandos-do-operador)). Os que não têm transcrição ficam pendentes, e a API pede a transcrição deles.
 
 ### Serviços em terminais
 
-O Docker sobe só a infraestrutura, e a API, a transcrição e o frontend rodam cada um em um terminal. Se eles já estiverem no Docker, pare-os antes com `docker compose stop api stt frontend`. Os comandos partem da raiz do projeto.
+O Docker sobe só a infraestrutura, e a API, a transcrição e o frontend rodam cada um em um terminal. Se eles já estiverem no Docker, pare-os antes com `make down`. Os comandos partem da raiz do projeto.
 
 **1. Infraestrutura**
 
@@ -123,25 +144,19 @@ pnpm dev
 | pgAdmin | `http://localhost:8888` |
 | PostgreSQL | `localhost:5432` |
 
-Todas as portas aceitam conexões só deste computador. O Nginx pede usuário e senha.
+Esses são os endereços de desenvolvimento. Todas as portas aceitam conexões só deste computador. O Nginx pede usuário e senha.
 
 ### Comandos do operador
 
 ```sh
 # Entrega os áudios sem dono a uma conta
-docker compose exec api /server claim-audios voce@exemplo.com
+make claim-audios EMAIL=voce@exemplo.com
 
 # Troca a senha de uma conta e encerra as sessões dela
-docker compose exec api /server reset-password voce@exemplo.com
+make reset-password EMAIL=voce@exemplo.com
 ```
 
-Fora do Docker, dentro de `backend/`, use `go run ./cmd/server claim-audios voce@exemplo.com`. A senha nova aparece na tela enquanto é digitada. Como o projeto não envia e-mails, `reset-password` é a única forma de recuperar uma conta.
-
-### Fora deste computador
-
-Coloque o frontend e a API atrás de um proxy com HTTPS, no mesmo site (por exemplo, `app.exemplo.com` e `api.exemplo.com`). Defina `COOKIE_SECURE=true`, ajuste `CORS_ALLOWED_ORIGIN` e `VITE_API_URL` e troque todas as senhas padrão. Sem HTTPS, as senhas e os cookies trafegam abertos.
-
-Qualquer pessoa que abrir a página pode criar uma conta, e os e-mails não são verificados. Há limites por conta, mas não há um limite para o total de contas, de disco ou de transcrições na fila.
+Em produção, acrescente `ENV=prod`. Fora do Docker, dentro de `backend/`, use `go run ./cmd/server claim-audios voce@exemplo.com`. A senha nova aparece na tela enquanto é digitada. Como o projeto não envia e-mails, `reset-password` é a única forma de recuperar uma conta.
 
 ## API
 
@@ -275,7 +290,7 @@ O GitHub Actions roda tudo isso em cada pull request e em cada push para `develo
 - Reenvio dos pedidos de transcrição que falharam no upload
 - Serviço que lê pedidos da fila, transcreve e publica a resposta
 - Transcrição salva no banco e mostrada no navegador depois de salvar o áudio
-- Todos os serviços no Docker Compose
+- Todos os serviços no Docker Compose, em desenvolvimento e em produção com HTTPS
 - Testes automatizados da API e do stt-backend, executados no GitHub Actions junto com as verificações do frontend
 
 **Ainda não funciona**

@@ -1,0 +1,83 @@
+# Production: HTTPS, generated passwords, and only Caddy reachable from outside.
+# Used with the base file and .env.prod, which "make setup ENV=prod" creates:
+#   docker compose --env-file .env.prod -f docker-compose.yaml -f docker-compose.prod.yaml up -d --build
+
+# Its own containers and volumes, apart from the development ones
+name: private-voice-mail-prod
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?run "make setup ENV=prod" first}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro,z
+      # The certificates
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+      - frontend
+    restart: unless-stopped
+  nginx:
+    container_name: !reset null
+    ports: !reset []
+    environment:
+      FILE_SERVER_USER: api
+      FILE_SERVER_PASSWORD: ${FILE_SERVER_PASSWORD:?}
+    volumes: !override
+      - audio_files:/usr/share/nginx/html/audio_files
+  rabbitmq:
+    container_name: !reset null
+    ports: !reset []
+    environment:
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?}
+    restart: unless-stopped
+  database:
+    container_name: !reset null
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    restart: unless-stopped
+  pgadmin:
+    ports: !reset []
+    # Not started
+    profiles: [development]
+  api:
+    ports: !reset []
+    environment:
+      DATABASE_URL: postgres://user:${POSTGRES_PASSWORD:?}@database:5432/audio_mail
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?}
+      FILE_SERVER: nginx:80
+      FILE_SERVER_USER: api
+      FILE_SERVER_PASSWORD: ${FILE_SERVER_PASSWORD:?}
+      CORS_ALLOWED_ORIGIN: https://${DOMAIN:?}
+      COOKIE_SECURE: "true"
+      MAX_AUDIO_MB: ${MAX_AUDIO_MB:-}
+      ACCOUNT_STORAGE_MB: ${ACCOUNT_STORAGE_MB:-}
+      LOGIN_ATTEMPTS_PER_ACCOUNT: ${LOGIN_ATTEMPTS_PER_ACCOUNT:-}
+      LOGIN_ATTEMPTS_PER_IP: ${LOGIN_ATTEMPTS_PER_IP:-}
+      SIGNUPS_PER_IP: ${SIGNUPS_PER_IP:-}
+    restart: unless-stopped
+  stt:
+    environment:
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?}
+      FILE_SERVER: nginx:80
+      FILE_SERVER_USER: api
+      FILE_SERVER_PASSWORD: ${FILE_SERVER_PASSWORD:?}
+    restart: unless-stopped
+  frontend:
+    build:
+      args:
+        VITE_API_URL: https://${DOMAIN:?}/api
+    ports: !reset []
+    restart: unless-stopped
+
+volumes:
+  audio_files:
+  caddy_data:
+  caddy_config:
