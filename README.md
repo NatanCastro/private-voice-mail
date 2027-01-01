@@ -1,6 +1,6 @@
 # Private Voice Mail
 
-[![CI](https://github.com/NatanCastro/private-voice-mail/actions/workflows/ci.yml/badge.svg?branch=development)](https://github.com/NatanCastro/private-voice-mail/actions/workflows/ci.yml)
+[![CI](https://github.com/NatanCastro/private-voice-mail/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/NatanCastro/private-voice-mail/actions/workflows/ci.yml)
 
 **Português** | [English](README.en.md)
 

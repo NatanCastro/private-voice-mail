@@ -163,4 +163,4 @@ TEST_RABBITMQ_SERVER=localhost:5672 poetry run pytest
 
 Eles usam `RABBITMQ_USER` e `RABBITMQ_PASSWORD` (padrão `user` e `password`) e filas próprias, apagadas no final. Cada teste com banco cria e apaga o seu, então o usuário precisa poder criar bancos.
 
-O GitHub Actions roda tudo isso em cada pull request e em cada push para `development`.
+O GitHub Actions roda tudo isso em cada pull request e em cada push para `main` ou `development`.
