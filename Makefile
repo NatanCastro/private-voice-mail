@@ -1,5 +1,6 @@
 # Commands for the whole project in Docker. ENV is dev (default) or prod.
 ENV ?= dev
+BACKUP_DIR ?= backups
 
 ifeq ($(ENV),dev)
 COMPOSE = docker compose -f docker-compose.yaml -f docker-compose.dev.yaml
@@ -10,7 +11,7 @@ $(error ENV must be dev or prod, not "$(ENV)")
 endif
 
 .DEFAULT_GOAL := help
-.PHONY: help check env setup build upgrade dev up down logs ps claim-audios reset-password
+.PHONY: help check env setup build upgrade dev up down logs ps backup restore claim-audios reset-password
 
 help: ## Show this list
 	@echo 'Usage: make <command> [ENV=dev|prod]'
@@ -60,6 +61,12 @@ logs: check ## Follow the logs. For one service: make logs SERVICE=stt
 
 ps: check ## Show the state of the services
 	$(COMPOSE) ps
+
+backup: check ## Save the accounts and audios in backups/. With KEEP=7, delete all but the 7 newest
+	@COMPOSE='$(COMPOSE)' ENV=$(ENV) BACKUP_DIR='$(BACKUP_DIR)' KEEP='$(KEEP)' ./scripts/backup.sh
+
+restore: check ## Replace the accounts and audios with a backup: FILE=backups/<backup>.tar.gz
+	@COMPOSE='$(COMPOSE)' ENV=$(ENV) BACKUP_DIR='$(BACKUP_DIR)' CONFIRM='$(CONFIRM)' ./scripts/restore.sh '$(FILE)'
 
 claim-audios: check ## Give the audios without an owner to an account: EMAIL=you@example.com
 	@test -n '$(EMAIL)' || { echo 'Missing EMAIL=you@example.com' >&2; exit 1; }
