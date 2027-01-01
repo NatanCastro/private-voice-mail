@@ -65,6 +65,7 @@ services:
     environment:
       RABBITMQ_SERVER: rabbitmq:5672
       FILE_SERVER_INTERNAL: nginx:80
+      WHISPER_MODEL: ${WHISPER_MODEL:-}
     volumes:
       - huggingface_cache:/home/app/.cache/huggingface
     depends_on:

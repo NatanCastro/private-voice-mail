@@ -8,7 +8,7 @@ Correio de voz com transcrição automática: grave um áudio no navegador e rec
 
 ![Gravação de um áudio, que é salvo, transcrito e aparece na lista](docs/images/demo.gif)
 
-*Transcrição real do Whisper. A gravação e a espera foram encurtadas: sem GPU, a transcrição leva alguns minutos.*
+*Transcrição real do Whisper. A gravação e a espera foram encurtadas: sem GPU, a transcrição leva cerca de um minuto.*
 
 | Gravador | Meus áudios |
 | --- | --- |
@@ -38,7 +38,7 @@ flowchart LR
 
 ## Decisões técnicas
 
-**Uma fila entre a API e a transcrição.** Transcrever leva de segundos a minutos. Com o RabbitMQ, o upload responde na hora, e o serviço de transcrição processa um áudio por vez, no ritmo dele.
+**Uma fila entre a API e a transcrição.** Transcrever pode levar minutos. Com o RabbitMQ, o upload responde na hora, e o serviço de transcrição processa um áudio por vez, no ritmo dele.
 
 **Nenhum pedido se perde.** O `stt-backend` só confirma um pedido depois de publicar a resposta, e a API só confirma a resposta depois de salvá-la no banco. Se um deles parar no meio, o RabbitMQ entrega a mensagem de novo. Por isso ela pode chegar repetida, e salvar duas vezes não muda uma transcrição pronta.
 
@@ -61,7 +61,13 @@ make setup
 make dev
 ```
 
-Abra `http://localhost:5173` e crie uma conta. Na primeira vez, o modelo Whisper é baixado (cerca de 1,6 GB). A imagem usa só a CPU: um áudio de 9 segundos levou cerca de 7 minutos e meio em um teste.
+Abra `http://localhost:5173` e crie uma conta. Na primeira vez, o modelo Whisper é baixado (cerca de 1,6 GB). A imagem usa só a CPU, e um áudio de 9 segundos levou cerca de um minuto em um teste.
+
+Para um teste mais rápido, use um modelo menor. Com o `small` (cerca de 1 GB), o mesmo áudio levou 11 segundos, com um texto quase igual:
+
+```sh
+make dev WHISPER_MODEL=small
+```
 
 - [Como rodar](docs/como-rodar.md): desenvolvimento, serviços em terminais, testes, produção e backup
 - [Referência](docs/referencia.md): rotas da API e variáveis de ambiente

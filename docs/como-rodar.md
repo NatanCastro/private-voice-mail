@@ -15,9 +15,22 @@ Abra `http://localhost:5173` e crie uma conta para começar a gravar. Use `local
 
 Com `make dev`, as mudanças no código são aplicadas sozinhas: o frontend atualiza a página, a API compila de novo e a transcrição reinicia, o que carrega o modelo outra vez. Para rodar em segundo plano, sem isso, use `make up`.
 
-Na primeira vez, o serviço de transcrição baixa o modelo Whisper (cerca de 1,6 GB) para um volume do Docker; acompanhe com `make logs SERVICE=stt`. A imagem usa só a CPU, então a transcrição é lenta: o áudio de exemplo, de 9 segundos, levou cerca de 7 minutos e meio em um teste.
+Na primeira vez, o serviço de transcrição baixa o modelo Whisper (cerca de 1,6 GB) para um volume do Docker; acompanhe com `make logs SERVICE=stt`. A imagem usa só a CPU, então a transcrição é lenta; um [modelo menor](#modelo-do-whisper) é mais rápido.
 
 `docker compose up -d --build`, sem o `Makefile`, também sobe tudo, com as imagens finais em vez das de desenvolvimento.
+
+### Modelo do Whisper
+
+`WHISPER_MODEL` escolhe o modelo. Por exemplo, `make dev WHISPER_MODEL=small`. Para não repetir a opção, coloque `WHISPER_MODEL=small` em um arquivo `.env` na raiz do projeto ou, em produção, no `.env.prod`.
+
+| Modelo | Download | Memória | Tempo na CPU | Resultado |
+| --- | --- | --- | --- | --- |
+| `tiny` | 151 MB | 0,7 GB | 2 a 3 s | Erra palavras em português |
+| `base` | 290 MB | 1,1 GB | 3 a 46 s | Erra palavras em português |
+| `small` | 967 MB | 1,7 GB | 10 a 11 s | Bom; indicado para testar |
+| `large-v3-turbo` (padrão) | 1,6 GB | 4,6 GB | 44 a 71 s | Bom |
+
+Os tempos são de dois áudios curtos, de 9 segundos em português e 11 em inglês, em um processador de 8 threads. O `base` demorou mais no áudio em português porque o Whisper rejeitou as primeiras tentativas. `medium` e `large-v3` também são aceitos, mas não foram medidos.
 
 ## Produção
 
@@ -30,7 +43,7 @@ make up ENV=prod
 
 O Caddy obtém o certificado HTTPS e atende o frontend em `https://voz.exemplo.com` e a API em `https://voz.exemplo.com/api`. Nenhum outro serviço fica exposto, e o pgAdmin não é iniciado.
 
-O `make setup` cria o `.env.prod`, com o domínio e senhas aleatórias, e não o altera se ele já existir. **Guarde uma cópia dele:** os volumes do banco e do RabbitMQ só funcionam com as senhas com que foram criados. Esse arquivo também aceita `MAX_AUDIO_MB`, `ACCOUNT_STORAGE_MB`, `LOGIN_ATTEMPTS_PER_ACCOUNT`, `LOGIN_ATTEMPTS_PER_IP`, `SIGNUPS_PER_IP`, `HTTP_PORT` e `HTTPS_PORT`.
+O `make setup` cria o `.env.prod`, com o domínio e senhas aleatórias, e não o altera se ele já existir. **Guarde uma cópia dele:** os volumes do banco e do RabbitMQ só funcionam com as senhas com que foram criados. Esse arquivo também aceita `WHISPER_MODEL`, `MAX_AUDIO_MB`, `ACCOUNT_STORAGE_MB`, `LOGIN_ATTEMPTS_PER_ACCOUNT`, `LOGIN_ATTEMPTS_PER_IP`, `SIGNUPS_PER_IP`, `HTTP_PORT` e `HTTPS_PORT`.
 
 Os dados de produção ficam em volumes próprios (`private-voice-mail-prod_*`), inclusive os áudios. Configure um [backup](#backup) diário.
 
@@ -98,7 +111,7 @@ make run
 
 Na primeira execução, o modelo Whisper é baixado (cerca de 1,6 GB). Ele usa a GPU se houver CUDA; senão, usa a CPU.
 
-Na CPU, o serviço inicia sem o `torch.compile` e sem o aquecimento, mas a transcrição é lenta: um áudio de 9 segundos levou cerca de 80 segundos em um teste com uma única temperatura. Com a configuração padrão, pode levar vários minutos.
+Na CPU, o serviço inicia sem o `torch.compile` e sem o aquecimento, mas a transcrição é lenta. Para usar um [modelo menor](#modelo-do-whisper), rode `WHISPER_MODEL=small make run`.
 
 **4. Frontend**
 
