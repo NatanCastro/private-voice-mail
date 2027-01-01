@@ -196,10 +196,10 @@ export const AudioRecorder: React.FC = () => {
     )
 
   return (
-    <div className='w-full grow flex flex-col items-center justify-between gap-8 p-4 text-white'>
+    <div className='w-full grow flex flex-col items-center gap-8 p-4 text-white'>
       <h1 className="text-4xl text-zinc-50">Audio Recorder</h1>
 
-      <main className='flex flex-col items-center gap-8'>
+      <main className='grow flex flex-col items-center justify-center gap-8'>
         <Button
           onClick={toggleRecording}
           variant={isRecording ? 'destructive' : 'default'}
@@ -256,11 +256,6 @@ export const AudioRecorder: React.FC = () => {
           </p>
         )}
       </main>
-
-      <footer className='w-full text-justify'>
-        Lorem ipsum dolor, sit amet consectetur adipisicing elit. Ipsum blanditiis repellendus et eligendi cumque eos mollitia, consectetur ea labore illo quae. Sequi inventore ullam doloremque? Tenetur numquam quaerat rerum ratione?
-        Nam alias rerum deserunt, consectetur architecto dolorum eveniet possimus non dignissimos esse enim vel incidunt odit nulla porro rem delectus culpa saepe similique expedita animi, sed vitae? Dolores, architecto sapiente!
-      </footer>
     </div>
   )
 }
