@@ -79,6 +79,9 @@ func (ac *AudioController) SaveAudio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// net/http only does it for the original request, and r is a copy with the user
+	defer r.MultipartForm.RemoveAll()
+
 	file, file_header, err := r.FormFile("audio")
 	if err != nil {
 		slog.Error("ERROR: Could not read audio file from form", slog.String("error", err.Error()))

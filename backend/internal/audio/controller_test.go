@@ -3,6 +3,7 @@ package audio
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -145,5 +146,38 @@ func TestContentDisposition(t *testing.T) {
 		if got := contentDisposition(name); got != want {
 			t.Errorf("%q: expected %s, got %s", name, want, got)
 		}
+	}
+}
+
+// net/http only removes the temporary files of the original request, and the
+// handler gets a copy of it, with the user.
+func TestTemporaryFilesAreRemoved(t *testing.T) {
+	temporary := t.TempDir()
+	t.Setenv("TMPDIR", temporary)
+
+	const maxAudioBytes = 2 << 20
+	mux := http.NewServeMux()
+	// Refused only after it was received, so no service is needed
+	BindAudioRoutes(NewAudioController(nil, maxAudioBytes), mux, signedIn)
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	body := multipartUpload("a.mp3", "audio/mpeg", strings.Repeat("a", maxAudioBytes+1))
+	response, err := http.Post(server.URL+"/audio", "multipart/form-data; boundary=XX", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("expected status 413, got %d", response.StatusCode)
+	}
+	server.Close() // waits for the request to end
+
+	left, err := os.ReadDir(temporary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 0 {
+		t.Errorf("%d temporary files left", len(left))
 	}
 }
